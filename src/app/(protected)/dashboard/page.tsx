@@ -1,16 +1,33 @@
-export default function DashboardPage() {
+import { redirect } from "next/navigation";
+import { getCurrentSession } from "@/auth/session";
+import { DashboardWelcome } from "@/components/dashboard/dashboard-welcome";
+import { DailyOverview } from "@/components/dashboard/daily-overview";
+import { QuickAddTaskDialog } from "@/components/dashboard/quick-add-task-dialog";
+import {
+  TodayTasksPreview,
+  UpcomingOverduePreview,
+} from "@/components/dashboard/task-previews";
+
+export default async function DashboardPage() {
+  const session = await getCurrentSession();
+
+  if (!session) {
+    redirect("/login");
+  }
+
   return (
-    <section className="mx-auto max-w-2xl space-y-4 py-12">
-      <p className="text-muted-foreground text-sm font-medium tracking-wide">
-        YOUR SPACE
-      </p>
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Your space is ready.
-      </h1>
-      <p className="text-muted-foreground leading-7">
-        Your account is ready. Tendo will help you keep unfinished tasks in
-        sight; task planning will arrive in a later phase.
-      </p>
-    </section>
+    <div className="space-y-8 md:space-y-10">
+      <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+        <DashboardWelcome userName={session.user.name} />
+        <QuickAddTaskDialog />
+      </header>
+
+      <DailyOverview />
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
+        <TodayTasksPreview tasks={null} />
+        <UpcomingOverduePreview />
+      </div>
+    </div>
   );
 }

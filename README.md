@@ -3,9 +3,9 @@
 Tendo is a personal task management application built around one principle:
 **Never let an unfinished task become a forgotten task.**
 
-This repository contains the project foundation, database infrastructure, and
-custom authentication. Task workflows and the full product dashboard are not
-implemented yet.
+This repository contains the project foundation, database infrastructure,
+custom authentication, and the authenticated dashboard interface. Task
+workflows and daily planning are not implemented yet.
 
 ## Technology stack
 
@@ -80,6 +80,7 @@ src/
 ├── auth/            # Password, session, rate-limit, and auth service logic
 ├── components/
 │   ├── auth/        # Authentication forms and presentation
+│   ├── dashboard/   # Dashboard overview and explicit unavailable states
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
@@ -87,7 +88,8 @@ src/
 └── types/           # Shared TypeScript types
 ```
 
-Authentication routes are functional. The dashboard is a protected placeholder;
+Authentication routes are functional. The dashboard is protected and presents
+the current product direction without fabricated task or productivity data;
 task-management behavior remains out of scope.
 
 ## Authenticated application
@@ -101,6 +103,12 @@ The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
 `/completed`. The latter four pages are placeholders; task management and daily
 planning are not implemented yet. Password settings remain available at
 `/settings/password`.
+
+The dashboard currently uses the authenticated session for the welcome name
+and displays explicit unavailable states for task counts, daily progress, and
+task previews. Task and planning query services are not implemented yet, so
+these sections do not report invented values. The quick-add dialog is
+presentation-only and does not save task data.
 
 ## Design system
 
