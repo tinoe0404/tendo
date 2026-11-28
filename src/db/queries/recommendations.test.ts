@@ -118,4 +118,38 @@ describe("recommendation candidate query", () => {
 
     expect(recommendTasks(candidates, PLAN_DATE)).toEqual([]);
   });
+
+  it("passes persisted task fields to the deterministic recommendation rules", async () => {
+    const persistedTask = {
+      id: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+      title: "Handle overdue item",
+      priority: "high",
+      dueDate: "2026-11-27",
+      estimatedDuration: 30,
+      createdAt: new Date("2026-11-01T10:00:00.000Z"),
+      carriedForward: true,
+      status: "in_progress",
+    };
+    mocks.orderBy.mockResolvedValueOnce([persistedTask]);
+
+    const candidates = await listRecommendationCandidatesForUser(
+      USER_ID,
+      PLAN_DATE,
+    );
+    const [recommendation] = recommendTasks(candidates, PLAN_DATE);
+
+    expect(recommendation).toMatchObject({
+      taskId: persistedTask.id,
+      title: persistedTask.title,
+      priority: persistedTask.priority,
+      dueDate: persistedTask.dueDate,
+      estimatedDuration: persistedTask.estimatedDuration,
+      carriedForward: true,
+    });
+    expect(recommendation?.reasons).toContain("This task is overdue.");
+    expect(recommendation?.reasons).toContain("High-priority task.");
+    expect(recommendation?.reasons).toContain(
+      "Carried forward from a previous plan.",
+    );
+  });
 });

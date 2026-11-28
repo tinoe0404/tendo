@@ -301,6 +301,52 @@ describe("daily plan database queries", () => {
     ).resolves.toBeNull();
   });
 
+  it("is idempotent on retries and preserves the same task across different plans", async () => {
+    const anotherPlanTaskId = "d9428888-b0c6-4e31-8c5f-434db9f8ac3f";
+    mocks.sqlClient
+      .mockResolvedValueOnce([{ id: PLAN_TASK_ID }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: anotherPlanTaskId }]);
+
+    await expect(
+      carryForwardDailyPlanTaskForUser(
+        USER_ID,
+        PLAN_DATE,
+        "2026-11-29",
+        PLAN_TASK_ID,
+      ),
+    ).resolves.toBe(PLAN_TASK_ID);
+    await expect(
+      carryForwardDailyPlanTaskForUser(
+        USER_ID,
+        PLAN_DATE,
+        "2026-11-29",
+        PLAN_TASK_ID,
+      ),
+    ).resolves.toBeNull();
+    await expect(
+      carryForwardDailyPlanTaskForUser(
+        USER_ID,
+        PLAN_DATE,
+        "2026-11-30",
+        PLAN_TASK_ID,
+      ),
+    ).resolves.toBe(anotherPlanTaskId);
+
+    expect(mocks.sqlClient).toHaveBeenCalledTimes(3);
+    for (const [index, call] of mocks.sqlClient.mock.calls.entries()) {
+      expect(call).toContain(USER_ID);
+      expect(call).toContain(PLAN_TASK_ID);
+      expect(call).toContain(index === 2 ? "2026-11-30" : "2026-11-29");
+      const query = call[0];
+      const queryText = Array.isArray(query) ? query.join("") : "";
+      expect(queryText).toContain(
+        "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
+      );
+      expect(queryText).not.toContain("INSERT INTO tasks");
+    }
+  });
+
   it("completes a plan entry atomically using the owner, date, and entry ID", async () => {
     mocks.sqlClientTransaction.mockResolvedValueOnce([
       [{ id: PLAN_ID }],

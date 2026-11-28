@@ -53,6 +53,26 @@ describe("task creation schema", () => {
     ).toBe(false);
   });
 
+  it("rejects oversized titles and descriptions and non-string descriptions", () => {
+    expect(
+      createTaskSchema.safeParse({
+        title: "x".repeat(201),
+      }).success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({
+        title: "Prepare notes",
+        description: "x".repeat(5_001),
+      }).success,
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({
+        title: "Prepare notes",
+        description: 123,
+      }).success,
+    ).toBe(false);
+  });
+
   it.each(["0", "-2", "1.5", "not a number"])(
     "rejects invalid estimated durations: %s",
     (estimatedDuration) => {

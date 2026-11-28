@@ -81,7 +81,7 @@ import {
   setTaskCompletionForUser,
   updateTaskForUser,
 } from "./tasks";
-import { tasks } from "../schema";
+import { taskCompletionHistory, tasks } from "../schema";
 
 const userId = "550e8400-e29b-41d4-a716-446655440000";
 const task = {
@@ -224,8 +224,10 @@ describe("task database queries", () => {
     const deleted = await deleteTaskForUser(userId, task.id);
 
     expect(deleted).toBe(true);
+    expect(mocks.delete).toHaveBeenCalledWith(tasks);
     expect(mocks.eq).toHaveBeenCalledWith(tasks.id, task.id);
     expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
+    expect(mocks.delete).not.toHaveBeenCalledWith(taskCompletionHistory);
   });
 
   it("returns false when the task is not owned by the user during deletion", async () => {

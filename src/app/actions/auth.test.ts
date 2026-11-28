@@ -137,6 +137,36 @@ describe("authentication server actions", () => {
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
+  it("creates an authenticated session after successful registration", async () => {
+    const expiresAt = new Date("2027-01-01T00:00:00Z");
+    mocks.registerAccount.mockResolvedValue({
+      user: {
+        id: "550e8400-e29b-41d4-a716-446655440000",
+        name: "Tendo User",
+        email: "user@example.com",
+      },
+      token: "c".repeat(43),
+      expiresAt,
+    });
+
+    await expect(
+      registerAction(
+        {},
+        createFormData({
+          name: "Tendo User",
+          email: "user@example.com",
+          password: "a secure passphrase",
+          confirmPassword: "a secure passphrase",
+        }),
+      ),
+    ).rejects.toThrow("redirect:/dashboard");
+
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(
+      "c".repeat(43),
+      expiresAt,
+    );
+  });
+
   it("revokes the database session and clears its cookie during logout", async () => {
     mocks.cookies.mockResolvedValue({
       get: vi.fn().mockReturnValue({ value: "b".repeat(43) }),
