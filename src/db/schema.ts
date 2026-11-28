@@ -1,0 +1,172 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  dailyPlanTaskStatuses,
+  taskPriorities,
+  taskStatuses,
+} from "@/schemas/task";
+
+export const taskPriorityEnum = pgEnum("task_priority", taskPriorities);
+export const taskStatusEnum = pgEnum("task_status", taskStatuses);
+export const dailyPlanTaskStatusEnum = pgEnum(
+  "daily_plan_task_status",
+  dailyPlanTaskStatuses,
+);
+
+const createdAt = () =>
+  timestamp("created_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .defaultNow();
+
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .defaultNow();
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    passwordHash: text("password_hash").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("users_email_unique_idx").on(sql`lower(${table.email})`),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("sessions_token_hash_unique_idx").on(table.tokenHash),
+    index("sessions_user_id_idx").on(table.userId),
+    index("sessions_expires_at_idx").on(table.expiresAt),
+  ],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    priority: taskPriorityEnum("priority").notNull().default("medium"),
+    status: taskStatusEnum("status").notNull().default("open"),
+    dueDate: date("due_date", { mode: "string" }),
+    estimatedDuration: integer("estimated_duration"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    completedAt: timestamp("completed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
+  },
+  (table) => [
+    check(
+      "tasks_estimated_duration_positive_check",
+      sql`${table.estimatedDuration} is null or ${table.estimatedDuration} > 0`,
+    ),
+    index("tasks_user_id_idx").on(table.userId),
+    index("tasks_user_status_idx").on(table.userId, table.status),
+    index("tasks_user_due_date_idx").on(table.userId, table.dueDate),
+    unique("tasks_id_user_id_unique").on(table.id, table.userId),
+  ],
+);
+
+export const dailyPlans = pgTable(
+  "daily_plans",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    planDate: date("plan_date", { mode: "string" }).notNull(),
+    availableMinutes: integer("available_minutes").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "daily_plans_available_minutes_nonnegative_check",
+      sql`${table.availableMinutes} >= 0`,
+    ),
+    uniqueIndex("daily_plans_user_date_unique_idx").on(
+      table.userId,
+      table.planDate,
+    ),
+    unique("daily_plans_id_user_id_unique").on(table.id, table.userId),
+  ],
+);
+
+export const dailyPlanTasks = pgTable(
+  "daily_plan_tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    dailyPlanId: uuid("daily_plan_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    position: integer("position").notNull(),
+    planStatus: dailyPlanTaskStatusEnum("plan_status")
+      .notNull()
+      .default("planned"),
+    carriedForward: boolean("carried_forward").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check(
+      "daily_plan_tasks_position_nonnegative_check",
+      sql`${table.position} >= 0`,
+    ),
+    foreignKey({
+      name: "daily_plan_tasks_plan_owner_fk",
+      columns: [table.dailyPlanId, table.userId],
+      foreignColumns: [dailyPlans.id, dailyPlans.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "daily_plan_tasks_task_owner_fk",
+      columns: [table.taskId, table.userId],
+      foreignColumns: [tasks.id, tasks.userId],
+    }).onDelete("cascade"),
+    uniqueIndex("daily_plan_tasks_plan_task_unique_idx").on(
+      table.dailyPlanId,
+      table.taskId,
+    ),
+    uniqueIndex("daily_plan_tasks_plan_position_unique_idx").on(
+      table.dailyPlanId,
+      table.position,
+    ),
+    index("daily_plan_tasks_task_id_idx").on(table.taskId),
+  ],
+);
