@@ -2,11 +2,11 @@ import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/auth/session";
 import { DashboardWelcome } from "@/components/dashboard/dashboard-welcome";
 import { DailyOverview } from "@/components/dashboard/daily-overview";
-import { QuickAddTaskDialog } from "@/components/dashboard/quick-add-task-dialog";
 import {
   TodayTasksPreview,
   UpcomingOverduePreview,
 } from "@/components/dashboard/task-previews";
+import { QuickAddTaskDialog } from "@/components/tasks/quick-add-task-dialog";
 
 export default async function DashboardPage() {
   const session = await getCurrentSession();
@@ -19,7 +19,7 @@ export default async function DashboardPage() {
     <div className="space-y-8 md:space-y-10">
       <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <DashboardWelcome userName={session.user.name} />
-        <QuickAddTaskDialog />
+        <QuickAddTaskDialog className="w-full sm:w-auto" />
       </header>
 
       <DailyOverview />

@@ -4,8 +4,9 @@ Tendo is a personal task management application built around one principle:
 **Never let an unfinished task become a forgotten task.**
 
 This repository contains the project foundation, database infrastructure,
-custom authentication, and the authenticated dashboard interface. Task
-workflows and daily planning are not implemented yet.
+custom authentication, the authenticated dashboard interface, and task
+creation with an active task inbox. Task editing, completion, and daily
+planning are not implemented yet.
 
 ## Technology stack
 
@@ -16,7 +17,7 @@ workflows and daily planning are not implemented yet.
 - [Neon](https://neon.tech/) PostgreSQL with [Drizzle ORM](https://orm.drizzle.team/)
 - [Zod](https://zod.dev/) for shared schema validation
 - [Argon2id](https://github.com/ranisalt/node-argon2) password hashing
-- [Vitest](https://vitest.dev/) for authentication tests
+- [Vitest](https://vitest.dev/) for authentication and task-creation tests
 - [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/)
 - npm
 
@@ -81,6 +82,7 @@ src/
 ├── components/
 │   ├── auth/        # Authentication forms and presentation
 │   ├── dashboard/   # Dashboard overview and explicit unavailable states
+│   ├── tasks/       # Task creation and active task list
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
@@ -89,8 +91,9 @@ src/
 ```
 
 Authentication routes are functional. The dashboard is protected and presents
-the current product direction without fabricated task or productivity data;
-task-management behavior remains out of scope.
+the current product direction without fabricated task or productivity data.
+Tasks can be created and viewed in the active task inbox; editing, completion,
+and daily planning remain out of scope.
 
 ## Authenticated application
 
@@ -100,15 +103,15 @@ logout action, and provides desktop sidebar navigation plus a mobile bottom
 navigation bar.
 
 The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
-`/completed`. The latter four pages are placeholders; task management and daily
-planning are not implemented yet. Password settings remain available at
-`/settings/password`.
+`/completed`. `/tasks` provides task creation and an active task inbox; Today,
+Upcoming, and Completed remain placeholders for later planning features.
+Password settings remain available at `/settings/password`.
 
 The dashboard currently uses the authenticated session for the welcome name
-and displays explicit unavailable states for task counts, daily progress, and
-task previews. Task and planning query services are not implemented yet, so
-these sections do not report invented values. The quick-add dialog is
-presentation-only and does not save task data.
+and displays explicit unavailable states for daily-plan counts, progress, and
+planned-task previews. The quick-add dialog persists tasks through a
+session-validated Server Action; data not yet backed by planning features is
+not shown as a real statistic.
 
 ## Design system
 
