@@ -12,7 +12,7 @@ if (!configuredDatabaseUrl) {
 }
 
 const databaseUrl = databaseUrlSchema.parse(configuredDatabaseUrl);
-const client = neon(databaseUrl);
+export const sqlClient = neon(databaseUrl);
 
-export const db = drizzle({ client, schema });
+export const db = drizzle({ client: sqlClient, schema });
 export type Database = typeof db;

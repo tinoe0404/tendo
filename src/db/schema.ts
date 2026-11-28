@@ -73,6 +73,27 @@ export const sessions = pgTable(
   ],
 );
 
+export const authLoginRateLimits = pgTable(
+  "auth_login_rate_limits",
+  {
+    keyHash: text("key_hash").primaryKey(),
+    windowStartedAt: timestamp("window_started_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    attempts: integer("attempts").notNull(),
+  },
+  (table) => [
+    check(
+      "auth_login_rate_limits_attempts_positive_check",
+      sql`${table.attempts} > 0`,
+    ),
+    index("auth_login_rate_limits_window_started_at_idx").on(
+      table.windowStartedAt,
+    ),
+  ],
+);
+
 export const tasks = pgTable(
   "tasks",
   {

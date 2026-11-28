@@ -2,10 +2,9 @@
 
 Tendo uses Neon PostgreSQL and Drizzle ORM. The application connection uses
 Neon's serverless HTTP driver (`neon-http`), which makes stateless requests and
-avoids keeping a TCP connection pool alive between Vercel function invocations.
-The database client is isolated in `src/db/client.ts` and marked server-only.
-Database queries belong under `src/db/queries/`; none are implemented in this
-phase.
+avoids keeping a WebSocket connection pool alive between Vercel function
+invocations. The database client is isolated in `src/db/client.ts` and marked
+server-only. Database queries belong under `src/db/queries/`.
 
 Drizzle schema definitions live in `src/db/schema.ts`. Drizzle Kit reads that
 schema through `drizzle.config.ts` and writes SQL migrations to `drizzle/`.
@@ -13,12 +12,20 @@ The application uses Neon's HTTP driver; Drizzle Kit uses the `pg` driver for
 migration commands. Generated migrations should be reviewed and committed
 alongside schema changes.
 
+Authentication changes that must be atomic use a single PostgreSQL statement or
+Neon's non-interactive HTTP transaction API; the application does not open
+interactive or long-lived database sessions.
+
 ## Tables and relationships
 
 - **users** — UUID primary key, required name/email/password hash, and creation
   and update timestamps. Email uniqueness is case-insensitive.
 - **sessions** — belongs to a user; its token hash is unique. Deleting a user
-  cascades to their sessions.
+  cascades to their sessions. Authentication stores only a hash of the
+  high-entropy cookie token.
+- **auth_login_rate_limits** — stores HMAC-hashed email/IP identifiers and
+  attempt counts for persistent login rate limiting. Expired buckets are
+  cleaned up during later login requests.
 - **tasks** — belongs to a user and has priority/status enums. Description,
   due date, estimate, and completion time are optional. A task is stored
   independently of any daily plan.
@@ -56,15 +63,17 @@ application behavior is introduced.
 ## Environment configuration
 
 Copy `.env.example` to `.env.local` (use `cp -n` to preserve an existing local
-file) and set `DATABASE_URL` to a PostgreSQL connection string from the Neon
-console:
+file), set `DATABASE_URL` to a PostgreSQL connection string from Neon, and set
+`AUTH_SECRET` to a unique random value of at least 32 bytes:
 
 ```env
 DATABASE_URL=postgresql://user:password@host/database?sslmode=require
+AUTH_SECRET=
 ```
 
-The value above is an example shape only; use the actual value from Neon. Do not
-commit `.env.local` or expose this variable with a `NEXT_PUBLIC_` prefix. The
+The database URL above is only an example shape; use the actual value from Neon.
+Generate `AUTH_SECRET` with `openssl rand -base64 32`. Do not commit
+`.env.local` or expose either variable with a `NEXT_PUBLIC_` prefix. The
 database client validates the PostgreSQL URL and is imported only by
 server-side code.
 
