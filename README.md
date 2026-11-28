@@ -1,36 +1,79 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tendo
 
-## Getting Started
+Tendo is a personal task management application built around one principle:
+**Never let an unfinished task become a forgotten task.**
 
-First, run the development server:
+This repository contains the project foundation. Authentication, database
+functionality, task workflows, and the product dashboard are intentionally not
+implemented yet.
+
+## Technology stack
+
+- [Next.js](https://nextjs.org/) App Router
+- [React](https://react.dev/) and strict [TypeScript](https://www.typescriptlang.org/)
+- [Tailwind CSS](https://tailwindcss.com/) 4
+- [shadcn/ui](https://ui.shadcn.com/) with Base UI primitives
+- [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/)
+- npm
+
+## Requirements
+
+- Node.js 20.18.1 or later
+- npm
+
+## Installation
 
 ```bash
+npm install
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) to view the app.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Next.js loads environment files from the repository root. Copy `.env.example`
+to `.env.local` for local development. `NEXT_PUBLIC_APP_URL` is optional and,
+when set, provides the canonical base URL for metadata. Update it to the
+deployment URL in production.
 
-## Learn More
+Local environment files are ignored by Git. Only variables prefixed with
+`NEXT_PUBLIC_` should be considered safe for exposure to the browser; never put
+secrets in them.
 
-To learn more about Next.js, take a look at the following resources:
+## Development commands
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command                | Description                              |
+| ---------------------- | ---------------------------------------- |
+| `npm run dev`          | Start the development server             |
+| `npm run build`        | Create a production build                |
+| `npm start`            | Serve the production build               |
+| `npm run typecheck`    | Run TypeScript without emitting files    |
+| `npm run lint`         | Run ESLint                               |
+| `npm run format`       | Format project files with Prettier       |
+| `npm run format:check` | Check formatting without modifying files |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Add shadcn/ui components with:
 
-## Deploy on Vercel
+```bash
+npx shadcn@latest add <component>
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project structure
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```text
+src/
+├── app/             # App Router routes, root layout, and global styles
+├── components/
+│   └── ui/          # Reusable shadcn/ui components
+├── db/              # Future database infrastructure
+├── lib/             # Shared utilities and environment configuration
+├── schemas/         # Future input validation schemas
+├── server/          # Future server-side logic
+└── types/           # Shared TypeScript types
+```
+
+The `db`, `schemas`, `server`, and `types` directories are placeholders for
+future phases; no database or task-management behavior is included yet.
+# tendo
