@@ -12,6 +12,25 @@ The application uses Neon's HTTP driver; Drizzle Kit uses the `pg` driver for
 migration commands. Generated migrations should be reviewed and committed
 alongside schema changes.
 
+## End-to-end test database
+
+Browser tests require `TEST_DATABASE_URL` to point to a dedicated, disposable
+Neon test database. They refuse to fall back to `DATABASE_URL` and also require
+`TENDO_E2E_CONFIRM_DISPOSABLE_DB=1` before starting. The suite creates unique
+accounts and deletes each test account afterward; database cascades remove its
+owned records. Never point either variable at production.
+
+Apply migrations to the dedicated test database, then run:
+
+```bash
+TEST_DATABASE_URL=<disposable-test-database-url> \
+TENDO_E2E_CONFIRM_DISPOSABLE_DB=1 npm run test:e2e
+```
+
+The Playwright web server receives that test URL as `DATABASE_URL` and uses a
+separate `.next-e2e` build directory so it does not conflict with a running
+development server.
+
 Authentication changes that must be atomic use a single PostgreSQL statement or
 Neon's non-interactive HTTP transaction API; the application does not open
 interactive or long-lived database sessions.

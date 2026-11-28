@@ -300,11 +300,26 @@ export async function carryForwardDailyPlanTaskForUser(
       WHERE daily_plans.id = inserted.daily_plan_id
         AND daily_plans.user_id = inserted.user_id
       RETURNING daily_plans.id
+    ),
+    resolved AS (
+      SELECT inserted.id, inserted.daily_plan_id
+      FROM inserted
+      INNER JOIN updated_plan
+        ON updated_plan.id = inserted.daily_plan_id
+      UNION ALL
+      SELECT existing_plan_task.id, existing_plan_task.daily_plan_id
+      FROM source_task
+      INNER JOIN locked_plan
+        ON locked_plan.user_id = source_task.user_id
+      INNER JOIN daily_plan_tasks existing_plan_task
+        ON existing_plan_task.daily_plan_id = locked_plan.id
+        AND existing_plan_task.user_id = locked_plan.user_id
+        AND existing_plan_task.task_id = source_task.task_id
+        AND existing_plan_task.plan_status = 'planned'
+      WHERE NOT EXISTS (SELECT 1 FROM inserted)
     )
-    SELECT inserted.id
-    FROM inserted
-    INNER JOIN updated_plan
-      ON updated_plan.id = inserted.daily_plan_id
+    SELECT resolved.id
+    FROM resolved
   `;
   const parsedRows = z.array(z.object({ id: z.uuid() })).safeParse(rows);
 

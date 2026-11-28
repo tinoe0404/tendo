@@ -19,6 +19,7 @@ with deterministic recommendations and user-managed daily plans.
 - [Zod](https://zod.dev/) for shared schema validation
 - [Argon2id](https://github.com/ranisalt/node-argon2) password hashing
 - [Vitest](https://vitest.dev/) for authentication, task, and daily-plan tests
+- [Playwright](https://playwright.dev/) for desktop and mobile end-to-end tests
 - [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/)
 - npm
 
@@ -61,7 +62,8 @@ secrets in them.
 | `npm start`            | Serve the production build                 |
 | `npm run typecheck`    | Run TypeScript without emitting files      |
 | `npm run lint`         | Run ESLint                                 |
-| `npm test`             | Run authentication and task workflow tests |
+| `npm test`             | Run authentication and business-logic tests |
+| `npm run test:e2e`      | Run browser journeys on desktop and mobile |
 | `npm run format`       | Format project files with Prettier         |
 | `npm run format:check` | Check formatting without modifying files   |
 | `npm run db:generate`  | Generate a migration from schema changes   |
@@ -73,6 +75,11 @@ Add shadcn/ui components with:
 ```bash
 npx shadcn@latest add <component>
 ```
+
+End-to-end tests require a dedicated disposable database configured through
+`TEST_DATABASE_URL` and an explicit cleanup confirmation. See
+[DATABASE.md](./DATABASE.md) before running them; production databases must
+never be used for browser tests.
 
 ## Project structure
 

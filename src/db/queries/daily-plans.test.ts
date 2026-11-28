@@ -288,7 +288,7 @@ describe("daily plan database queries", () => {
     expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_TASK_ID);
   });
 
-  it("returns null when a carried-forward membership already exists", async () => {
+  it("returns null when the source task or target plan is unavailable", async () => {
     mocks.sqlClient.mockResolvedValueOnce([]);
 
     await expect(
@@ -301,11 +301,11 @@ describe("daily plan database queries", () => {
     ).resolves.toBeNull();
   });
 
-  it("is idempotent on retries and preserves the same task across different plans", async () => {
+  it("returns the existing planned link on retries and preserves task identity", async () => {
     const anotherPlanTaskId = "d9428888-b0c6-4e31-8c5f-434db9f8ac3f";
     mocks.sqlClient
       .mockResolvedValueOnce([{ id: PLAN_TASK_ID }])
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: PLAN_TASK_ID }])
       .mockResolvedValueOnce([{ id: anotherPlanTaskId }]);
 
     await expect(
@@ -323,7 +323,7 @@ describe("daily plan database queries", () => {
         "2026-11-29",
         PLAN_TASK_ID,
       ),
-    ).resolves.toBeNull();
+    ).resolves.toBe(PLAN_TASK_ID);
     await expect(
       carryForwardDailyPlanTaskForUser(
         USER_ID,
@@ -343,6 +343,7 @@ describe("daily plan database queries", () => {
       expect(queryText).toContain(
         "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
       );
+      expect(queryText).toContain("existing_plan_task.plan_status = 'planned'");
       expect(queryText).not.toContain("INSERT INTO tasks");
     }
   });
