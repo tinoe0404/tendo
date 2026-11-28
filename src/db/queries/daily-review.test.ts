@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   select: vi.fn(),
   from: vi.fn(),
-  innerJoin: vi.fn(),
+  leftJoin: vi.fn(),
   where: vi.fn(),
   limit: vi.fn(),
   orderBy: vi.fn(),
@@ -56,9 +56,9 @@ beforeEach(() => {
   mocks.select.mockReturnValue({ from: mocks.from });
   mocks.from.mockReturnValue({
     where: mocks.where,
-    innerJoin: mocks.innerJoin,
+    leftJoin: mocks.leftJoin,
   });
-  mocks.innerJoin.mockReturnValue({ where: mocks.where });
+  mocks.leftJoin.mockReturnValue({ where: mocks.where });
   mocks.where.mockReturnValue({
     limit: mocks.limit,
     orderBy: mocks.orderBy,
@@ -68,7 +68,7 @@ beforeEach(() => {
 });
 
 describe("daily review database query", () => {
-  it("loads plan history by owner and date using the recorded plan status", async () => {
+  it("loads snapshotted plan details and recorded status, including deleted tasks", async () => {
     const result = await getDailyReviewForUser(USER_ID, PLAN_DATE);
 
     expect(result).toEqual({
@@ -84,10 +84,15 @@ describe("daily review database query", () => {
       "planned",
       "completed",
     ]);
-    expect(mocks.inArray).not.toHaveBeenCalledWith(
-      tasks.status,
-      expect.anything(),
-    );
+    expect(mocks.leftJoin).toHaveBeenCalledOnce();
+    expect(mocks.leftJoin.mock.calls[0]?.[0]).toBe(tasks);
+    expect(mocks.select.mock.calls[1]?.[0]).toMatchObject({
+      title: dailyPlanTasks.taskTitle,
+      priority: dailyPlanTasks.taskPriority,
+      dueDate: dailyPlanTasks.taskDueDate,
+      estimatedDuration: dailyPlanTasks.taskEstimatedDuration,
+      completedAt: dailyPlanTasks.completedAt,
+    });
     expect(mocks.orderBy).toHaveBeenCalledWith(
       { direction: "asc", column: dailyPlanTasks.position },
       { direction: "asc", column: dailyPlanTasks.id },

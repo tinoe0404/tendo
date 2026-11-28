@@ -29,11 +29,16 @@ interactive or long-lived database sessions.
 - **tasks** — belongs to a user and has priority/status enums. Description,
   due date, estimate, and completion time are optional. A task is stored
   independently of any daily plan.
+- **task_completion_history** — immutable task details and timestamp for each
+  completion event. Task IDs are retained without a task foreign key so edits,
+  reopening, and permanent task deletion do not erase completion records.
 - **daily_plans** — belongs to a user. A user can have at most one plan per
   calendar date. `available_minutes` cannot be negative.
 - **daily_plan_tasks** — joins a plan to an existing task. A task can be listed
   in multiple plans, but only once in a given plan. Positions are unique within
-  a plan.
+  a plan. The row snapshots title, description, priority, due date, estimate,
+  and plan-specific completion time. Its task ID is retained after task
+  deletion so the historical association remains intact.
 
 ## Task inbox queries
 
@@ -103,24 +108,25 @@ confirmation. Adding, removing, or reordering tasks preserves the same plan
 record and its confirmation timestamp; users can explicitly update the
 confirmation.
 
-Plan membership always references an existing task ID. Add operations lock the
-plan and active task, and reject completed, cancelled, deleted, foreign, or
-already-planned tasks. Removal deletes only the join row, never the task.
-Reordering locks the plan, verifies the submitted membership still matches the
-database, shifts positions within a transaction to avoid the unique position
-index, and writes the new zero-based order. Plan mutations are scoped to the
-authenticated user and date. The existing composite foreign keys continue to
-enforce ownership if a task is deleted; its plan link is removed by the
-database cascade.
+Plan membership snapshots the task details when the task is added. Add
+operations lock the plan and active task, and reject completed, cancelled,
+foreign, or already-planned tasks. Removing a planned task marks its
+association `skipped` instead of deleting it. Reordering locks the plan,
+verifies the submitted membership still matches the database, shifts positions
+within a transaction to avoid the unique position index, and writes the new
+zero-based order. Plan mutations are scoped to the authenticated user and
+date.
 
-All foreign keys cascade on parent deletion. The join table includes an
-additional `user_id` so composite foreign keys can enforce that a plan and its
-task belong to the same user. Deleting a task permanently removes its
-`daily_plan_tasks` entries through the existing task-owner foreign key; it does
-not delete the daily plans or other tasks. The task deletion confirmation
-discloses that linked plan entries are also removed. If plan-entry history must
-be retained in the future, change this relationship to restrict deletion or
-introduce an explicit retention model in a separate reviewed migration.
+The task foreign key on `daily_plan_tasks` is intentionally omitted: permanent
+task deletion must not cascade into historical plan associations. `user_id`
+continues to be constrained to the owning daily plan, while application
+queries only create associations from active tasks belonging to that same
+authenticated user. Task IDs and snapshots remain available to history after
+the live task is deleted. Completion events are captured by a database trigger
+on transitions to `completed`; reopening does not remove prior events. Existing
+plan snapshots and current completion records are backfilled during migration
+from the values available at migration time. Previous edits, deletions, or
+completion events already lost before this migration cannot be reconstructed.
 
 ## Schema decisions
 

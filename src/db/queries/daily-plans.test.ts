@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
   })),
   asc: vi.fn((column: unknown) => ({ direction: "asc", column })),
   sqlClient: vi.fn(),
+  count: vi.fn(() => "count"),
+  desc: vi.fn((column: unknown) => ({ direction: "desc", column })),
+  lt: vi.fn((column: unknown, value: unknown) => ({ column, value })),
 }));
 
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -24,8 +27,11 @@ vi.mock("drizzle-orm", async (importOriginal) => {
   return {
     ...actual,
     and: mocks.and,
+    count: mocks.count,
+    desc: mocks.desc,
     eq: mocks.eq,
     inArray: mocks.inArray,
+    lt: mocks.lt,
     asc: mocks.asc,
   };
 });
@@ -44,6 +50,8 @@ import {
   confirmDailyPlanForUser,
   createDailyPlanForUser,
   getDailyPlanForUser,
+  getDailyPlanHistoryForUser,
+  listDailyPlanHistoryDatesForUser,
   listAvailableDailyPlanTasksForUser,
   removeDailyPlanTaskForUser,
   reorderDailyPlanTasksForUser,
@@ -127,6 +135,76 @@ describe("daily plan database queries", () => {
     expect(mocks.orderBy).not.toHaveBeenCalled();
   });
 
+  it("reads historical snapshots in recorded order without joining mutable tasks", async () => {
+    const historicalTask = {
+      taskId: PLAN_TASK_ID,
+      position: 2,
+      title: "Original title",
+      description: "Original description",
+      priority: "high",
+      dueDate: "2026-11-27",
+      estimatedDuration: 45,
+      planStatus: "planned",
+      carriedForward: true,
+      completedAt: null,
+    };
+    mocks.limit.mockResolvedValueOnce([{ ...plan, planDate: PLAN_DATE }]);
+    mocks.orderBy.mockResolvedValueOnce([historicalTask]);
+
+    await expect(
+      getDailyPlanHistoryForUser(USER_ID, PLAN_DATE),
+    ).resolves.toEqual({
+      id: PLAN_ID,
+      planDate: PLAN_DATE,
+      availableMinutes: 240,
+      confirmedAt: null,
+      tasks: [historicalTask],
+    });
+
+    expect(mocks.eq).toHaveBeenCalledWith(dailyPlans.userId, USER_ID);
+    expect(mocks.eq).toHaveBeenCalledWith(dailyPlans.planDate, PLAN_DATE);
+    expect(mocks.eq).toHaveBeenCalledWith(dailyPlanTasks.dailyPlanId, PLAN_ID);
+    expect(mocks.eq).toHaveBeenCalledWith(dailyPlanTasks.userId, USER_ID);
+    expect(mocks.select.mock.calls[1]?.[0]).toMatchObject({
+      title: dailyPlanTasks.taskTitle,
+      priority: dailyPlanTasks.taskPriority,
+      position: dailyPlanTasks.position,
+      carriedForward: dailyPlanTasks.carriedForward,
+    });
+    expect(mocks.orderBy).toHaveBeenCalledWith(
+      { direction: "asc", column: dailyPlanTasks.position },
+      { direction: "asc", column: dailyPlanTasks.id },
+    );
+    expect(mocks.innerJoin).not.toHaveBeenCalled();
+    expect(mocks.sqlClient).not.toHaveBeenCalled();
+  });
+
+  it("paginates only the authenticated user's previous plan dates", async () => {
+    const planDates = [{ planDate: "2026-11-27" }];
+    mocks.select
+      .mockImplementationOnce(() => ({
+        from: () => ({ where: () => Promise.resolve([{ total: 21 }]) }),
+      }))
+      .mockImplementationOnce(() => ({
+        from: () => ({
+          where: () => ({
+            orderBy: () => ({
+              limit: () => ({
+                offset: () => Promise.resolve(planDates),
+              }),
+            }),
+          }),
+        }),
+      }));
+
+    await expect(
+      listDailyPlanHistoryDatesForUser(USER_ID, PLAN_DATE, 2, 20),
+    ).resolves.toEqual({ plans: planDates, total: 21 });
+    expect(mocks.eq).toHaveBeenCalledWith(dailyPlans.userId, USER_ID);
+    expect(mocks.lt).toHaveBeenCalledWith(dailyPlans.planDate, PLAN_DATE);
+    expect(mocks.desc).toHaveBeenCalledWith(dailyPlans.planDate);
+  });
+
   it("serializes additions and prevents duplicate active task membership", async () => {
     const result = await addTaskToDailyPlanForUser(
       USER_ID,
@@ -156,6 +234,10 @@ describe("daily plan database queries", () => {
       "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
     );
     expect(addQueryText).toContain("carried_forward");
+    expect(addQueryText).toContain("task_title");
+    expect(addQueryText).toContain("task_description");
+    expect(addQueryText).toContain("task_priority");
+    expect(addQueryText).toContain("active_task.title");
     expect(addQueryText).toContain("previous_plan.plan_date <");
     expect(addQueryText).toContain("previous_link.plan_status = 'planned'");
     expect(addQueryText).toContain(
@@ -194,6 +276,8 @@ describe("daily plan database queries", () => {
     expect(queryText).toContain("FOR UPDATE OF daily_plan_tasks, tasks");
     expect(queryText).toContain("INSERT INTO daily_plans");
     expect(queryText).toContain("INSERT INTO daily_plan_tasks");
+    expect(queryText).toContain("task_title");
+    expect(queryText).toContain("source_task.title");
     expect(queryText).toContain(
       "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
     );
@@ -238,6 +322,7 @@ describe("daily plan database queries", () => {
     expect(queryText).toContain("FOR UPDATE OF tasks");
     expect(queryText).toContain("UPDATE tasks");
     expect(queryText).toContain("UPDATE daily_plan_tasks");
+    expect(queryText).toContain("completed_at = COALESCE");
     expect(queryText).toContain("UPDATE daily_plans");
     const lockQuery = mocks.sqlClient.mock.calls[0]?.[0];
     expect(Array.isArray(lockQuery) ? lockQuery.join("") : "").toContain(
@@ -313,7 +398,7 @@ describe("daily plan database queries", () => {
     expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
   });
 
-  it("removes a plan link without deleting its original task", async () => {
+  it("marks a plan entry skipped without deleting its historical association", async () => {
     mocks.sqlClientTransaction.mockResolvedValueOnce([
       [{ id: PLAN_ID }],
       [{ id: PLAN_TASK_ID }],
@@ -325,7 +410,9 @@ describe("daily plan database queries", () => {
 
     const removalQuery = mocks.sqlClient.mock.calls[1]?.[0];
     const queryText = Array.isArray(removalQuery) ? removalQuery.join("") : "";
-    expect(queryText).toContain("DELETE FROM daily_plan_tasks");
+    expect(queryText).toContain("UPDATE daily_plan_tasks");
+    expect(queryText).toContain("plan_status = 'skipped'");
+    expect(queryText).not.toContain("DELETE FROM daily_plan_tasks");
     expect(queryText).not.toContain("DELETE FROM tasks");
     expect(queryText).toContain("daily_plans.plan_date");
     expect(queryText).toContain("daily_plan_tasks.user_id");
@@ -340,7 +427,7 @@ describe("daily plan database queries", () => {
     ).resolves.toBe(false);
   });
 
-  it("reorders the exact current membership in a locked transaction", async () => {
+  it("reorders visible tasks while preserving skipped history positions", async () => {
     const secondPlanTaskId = "d9428888-b0c6-4e31-8c5f-434db9f8ac3f";
     const orderedIds = [secondPlanTaskId, PLAN_TASK_ID];
     mocks.sqlClientTransaction.mockResolvedValueOnce([
@@ -369,6 +456,9 @@ describe("daily plan database queries", () => {
       : "";
     expect(reorderText).toContain("WITH ORDINALITY");
     expect(reorderText).toContain("UPDATE daily_plan_tasks");
+    expect(reorderText).toContain("UNION ALL");
+    expect(reorderText).toContain("plan_status = 'skipped'");
+    expect(reorderText).toContain("position - valid_plan.position_offset");
     expect(reorderText).toContain("UPDATE daily_plans");
     expect(mocks.sqlClient.mock.calls[1]).toContain(USER_ID);
     expect(mocks.sqlClient.mock.calls[1]).toContain(PLAN_DATE);

@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   ListTodo,
   ListChecks,
+  History,
+  CalendarRange,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,6 +46,18 @@ const navigationItems: {
     label: "Completed",
     mobileLabel: "Done",
     icon: CheckCheck,
+  },
+  {
+    href: "/completed-history",
+    label: "Completed History",
+    mobileLabel: "History",
+    icon: History,
+  },
+  {
+    href: "/plan-history",
+    label: "Plan History",
+    mobileLabel: "Plans",
+    icon: CalendarRange,
   },
 ];
 
@@ -115,6 +129,8 @@ const pageTitles: { href: string; title: string }[] = [
   { href: "/review", title: "Daily Review" },
   { href: "/upcoming", title: "Upcoming" },
   { href: "/completed", title: "Completed" },
+  { href: "/completed-history", title: "Completed Task History" },
+  { href: "/plan-history", title: "Daily Plan History" },
   { href: "/settings", title: "Settings" },
 ];
 

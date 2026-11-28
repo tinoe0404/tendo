@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../client";
 import { dailyPlanTasks, dailyPlans, tasks } from "../schema";
+import { taskStatuses } from "@/schemas/task";
 
 export async function getDailyReviewForUser(userId: string, planDate: string) {
   const [plan] = await db
@@ -23,18 +24,20 @@ export async function getDailyReviewForUser(userId: string, planDate: string) {
   const planTasks = await db
     .select({
       planTaskId: dailyPlanTasks.id,
-      taskId: tasks.id,
-      title: tasks.title,
-      priority: tasks.priority,
-      status: tasks.status,
-      dueDate: tasks.dueDate,
-      estimatedDuration: tasks.estimatedDuration,
-      completedAt: tasks.completedAt,
+      taskId: dailyPlanTasks.taskId,
+      title: dailyPlanTasks.taskTitle,
+      priority: dailyPlanTasks.taskPriority,
+      status: sql<
+        (typeof taskStatuses)[number]
+      >`coalesce(${tasks.status}, 'cancelled'::task_status)`,
+      dueDate: dailyPlanTasks.taskDueDate,
+      estimatedDuration: dailyPlanTasks.taskEstimatedDuration,
+      completedAt: dailyPlanTasks.completedAt,
       planStatus: dailyPlanTasks.planStatus,
       carriedForward: dailyPlanTasks.carriedForward,
     })
     .from(dailyPlanTasks)
-    .innerJoin(
+    .leftJoin(
       tasks,
       and(
         eq(dailyPlanTasks.taskId, tasks.id),

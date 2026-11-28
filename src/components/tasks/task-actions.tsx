@@ -149,7 +149,7 @@ export function TaskActions({
         open={deleteOpen}
         onOpenChange={handleDeleteOpenChange}
         title="Delete task permanently?"
-        description={`"${task.title}" will be permanently deleted. Any daily-plan entries that reference it will also be removed. This can't be undone.`}
+        description={`"${task.title}" will be permanently deleted. Its recorded daily-plan and completion history will remain. This can't be undone.`}
         confirmLabel="Delete permanently"
         destructive
         pending={deletePending}

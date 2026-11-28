@@ -7,6 +7,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   ilike,
   inArray,
   isNull,
@@ -17,7 +18,7 @@ import {
 import type { SQL } from "drizzle-orm";
 import type { CreateTaskInput, TaskInboxFilters } from "@/schemas/task";
 import { db } from "../client";
-import { tasks } from "../schema";
+import { taskCompletionHistory, tasks } from "../schema";
 
 export async function createTaskForUser(
   userId: string,
@@ -279,4 +280,85 @@ export async function listCompletedTasksForUser(userId: string) {
     .from(tasks)
     .where(and(eq(tasks.userId, userId), eq(tasks.status, "completed")))
     .orderBy(desc(tasks.completedAt));
+}
+
+export type CompletedTaskHistoryFilters = {
+  q?: string;
+  from?: string;
+  to?: string;
+  sort: "newest" | "oldest";
+  page: number;
+  pageSize: number;
+};
+
+function utcDateStart(date: string): Date {
+  return new Date(`${date}T00:00:00.000Z`);
+}
+
+function nextUtcDateStart(date: string): Date {
+  const nextDate = utcDateStart(date);
+  nextDate.setUTCDate(nextDate.getUTCDate() + 1);
+  return nextDate;
+}
+
+export async function listCompletedTaskHistoryForUser(
+  userId: string,
+  filters: CompletedTaskHistoryFilters,
+) {
+  const conditions = [eq(taskCompletionHistory.userId, userId)];
+
+  if (filters.q) {
+    conditions.push(
+      ilike(taskCompletionHistory.title, `%${escapeLikePattern(filters.q)}%`),
+    );
+  }
+
+  if (filters.from) {
+    conditions.push(
+      gte(taskCompletionHistory.completedAt, utcDateStart(filters.from)),
+    );
+  }
+
+  if (filters.to) {
+    conditions.push(
+      lt(taskCompletionHistory.completedAt, nextUtcDateStart(filters.to)),
+    );
+  }
+
+  const where = and(...conditions);
+  const orderBy =
+    filters.sort === "oldest"
+      ? [asc(taskCompletionHistory.completedAt), asc(taskCompletionHistory.id)]
+      : [
+          desc(taskCompletionHistory.completedAt),
+          desc(taskCompletionHistory.id),
+        ];
+  const [totalResult, completions] = await Promise.all([
+    db.select({ total: count() }).from(taskCompletionHistory).where(where),
+    db
+      .select({
+        id: taskCompletionHistory.id,
+        taskId: taskCompletionHistory.taskId,
+        title: taskCompletionHistory.title,
+        description: taskCompletionHistory.description,
+        priority: taskCompletionHistory.priority,
+        dueDate: taskCompletionHistory.dueDate,
+        estimatedDuration: taskCompletionHistory.estimatedDuration,
+        completedAt: taskCompletionHistory.completedAt,
+      })
+      .from(taskCompletionHistory)
+      .where(where)
+      .orderBy(...orderBy)
+      .limit(filters.pageSize)
+      .offset((filters.page - 1) * filters.pageSize),
+  ]);
+  const total = totalResult[0]?.total ?? 0;
+
+  return {
+    completions,
+    total,
+    page: filters.page,
+    pageSize: filters.pageSize,
+    pageCount: Math.ceil(total / filters.pageSize),
+  };
 }

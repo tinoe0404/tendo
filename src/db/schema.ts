@@ -167,6 +167,15 @@ export const dailyPlanTasks = pgTable(
       .notNull()
       .default("planned"),
     carriedForward: boolean("carried_forward").notNull().default(false),
+    taskTitle: text("task_title").notNull(),
+    taskDescription: text("task_description"),
+    taskPriority: taskPriorityEnum("task_priority").notNull(),
+    taskDueDate: date("task_due_date", { mode: "string" }),
+    taskEstimatedDuration: integer("task_estimated_duration"),
+    completedAt: timestamp("completed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -179,11 +188,10 @@ export const dailyPlanTasks = pgTable(
       columns: [table.dailyPlanId, table.userId],
       foreignColumns: [dailyPlans.id, dailyPlans.userId],
     }).onDelete("cascade"),
-    foreignKey({
-      name: "daily_plan_tasks_task_owner_fk",
-      columns: [table.taskId, table.userId],
-      foreignColumns: [tasks.id, tasks.userId],
-    }).onDelete("cascade"),
+    check(
+      "daily_plan_tasks_task_estimated_duration_positive_check",
+      sql`${table.taskEstimatedDuration} is null or ${table.taskEstimatedDuration} > 0`,
+    ),
     uniqueIndex("daily_plan_tasks_plan_task_unique_idx").on(
       table.dailyPlanId,
       table.taskId,
@@ -193,5 +201,36 @@ export const dailyPlanTasks = pgTable(
       table.position,
     ),
     index("daily_plan_tasks_task_id_idx").on(table.taskId),
+  ],
+);
+
+export const taskCompletionHistory = pgTable(
+  "task_completion_history",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    priority: taskPriorityEnum("priority").notNull(),
+    dueDate: date("due_date", { mode: "string" }),
+    estimatedDuration: integer("estimated_duration"),
+    completedAt: timestamp("completed_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+  },
+  (table) => [
+    check(
+      "task_completion_history_estimated_duration_positive_check",
+      sql`${table.estimatedDuration} is null or ${table.estimatedDuration} > 0`,
+    ),
+    index("task_completion_history_user_completed_idx").on(
+      table.userId,
+      table.completedAt,
+      table.id,
+    ),
   ],
 );
