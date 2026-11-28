@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   CalendarDays,
   CheckCheck,
+  ClipboardCheck,
   LayoutDashboard,
   ListTodo,
   ListChecks,
@@ -15,13 +16,35 @@ import { cn } from "@/lib/utils";
 const navigationItems: {
   href: string;
   label: string;
+  mobileLabel: string;
   icon: LucideIcon;
 }[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/tasks", label: "My Tasks", icon: ListTodo },
-  { href: "/today", label: "Today", icon: CalendarDays },
-  { href: "/upcoming", label: "Upcoming", icon: ListChecks },
-  { href: "/completed", label: "Completed", icon: CheckCheck },
+  {
+    href: "/dashboard",
+    label: "Dashboard",
+    mobileLabel: "Home",
+    icon: LayoutDashboard,
+  },
+  { href: "/tasks", label: "My Tasks", mobileLabel: "Tasks", icon: ListTodo },
+  { href: "/today", label: "Today", mobileLabel: "Today", icon: CalendarDays },
+  {
+    href: "/review",
+    label: "Daily Review",
+    mobileLabel: "Review",
+    icon: ClipboardCheck,
+  },
+  {
+    href: "/upcoming",
+    label: "Upcoming",
+    mobileLabel: "Next",
+    icon: ListChecks,
+  },
+  {
+    href: "/completed",
+    label: "Completed",
+    mobileLabel: "Done",
+    icon: CheckCheck,
+  },
 ];
 
 function isActivePath(pathname: string, href: string) {
@@ -46,7 +69,7 @@ export function PrimaryNavigation({
             : "flex-col gap-1 px-3",
         )}
       >
-        {navigationItems.map(({ href, label, icon: Icon }) => {
+        {navigationItems.map(({ href, label, mobileLabel, icon: Icon }) => {
           const isActive = isActivePath(pathname, href);
 
           return (
@@ -56,6 +79,8 @@ export function PrimaryNavigation({
             >
               <Link
                 href={href}
+                aria-label={label}
+                title={label}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "focus-visible:ring-ring flex transition-colors focus-visible:ring-2 focus-visible:outline-none",
@@ -71,7 +96,9 @@ export function PrimaryNavigation({
                   aria-hidden="true"
                   className={cn(isMobile ? "size-5" : "size-[1.125rem]")}
                 />
-                <span className="whitespace-nowrap">{label}</span>
+                <span className="whitespace-nowrap">
+                  {isMobile ? mobileLabel : label}
+                </span>
               </Link>
             </li>
           );
@@ -85,6 +112,7 @@ const pageTitles: { href: string; title: string }[] = [
   { href: "/dashboard", title: "Dashboard" },
   { href: "/tasks", title: "My Tasks" },
   { href: "/today", title: "Today" },
+  { href: "/review", title: "Daily Review" },
   { href: "/upcoming", title: "Upcoming" },
   { href: "/completed", title: "Completed" },
   { href: "/settings", title: "Settings" },

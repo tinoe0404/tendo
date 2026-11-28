@@ -2,6 +2,7 @@
 
 import {
   createTaskSchema,
+  rescheduleTaskSchema,
   taskCompletionSchema,
   taskIdSchema,
   updateTaskSchema,
@@ -10,6 +11,7 @@ import { getCurrentSession } from "@/auth/session";
 import {
   createTaskForUser,
   deleteTaskForUser,
+  rescheduleTaskForUser,
   setTaskCompletionForUser,
   updateTaskForUser,
 } from "@/db/queries/tasks";
@@ -107,6 +109,46 @@ export async function updateTaskAction(
     return {
       ok: false,
       error: "We couldn't update that task. Please try again.",
+    };
+  }
+}
+
+export async function rescheduleTaskAction(input: {
+  taskId: string;
+  dueDate: string;
+}): Promise<TaskMutationResult> {
+  const parsed = rescheduleTaskSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Choose a valid due date.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to reschedule a task." };
+    }
+
+    const updated = await rescheduleTaskForUser(
+      session.user.id,
+      parsed.data.taskId,
+      parsed.data.dueDate,
+    );
+
+    if (!updated) {
+      return { ok: false, error: "This active task is no longer available." };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("reschedule", error);
+    return {
+      ok: false,
+      error: "We couldn't update that due date. Please try again.",
     };
   }
 }

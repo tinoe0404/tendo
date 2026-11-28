@@ -193,6 +193,103 @@ export async function addTaskToDailyPlanForUser(
   return parsedRows.data[0]?.id ?? null;
 }
 
+export async function carryForwardDailyPlanTaskForUser(
+  userId: string,
+  sourceDate: string,
+  targetDate: string,
+  planTaskId: string,
+): Promise<string | null> {
+  const rows = await sqlClient`
+    WITH source_task AS MATERIALIZED (
+      SELECT
+        daily_plan_tasks.task_id,
+        daily_plan_tasks.user_id
+      FROM daily_plan_tasks
+      INNER JOIN daily_plans
+        ON daily_plans.id = daily_plan_tasks.daily_plan_id
+        AND daily_plans.user_id = daily_plan_tasks.user_id
+      INNER JOIN tasks
+        ON tasks.id = daily_plan_tasks.task_id
+        AND tasks.user_id = daily_plan_tasks.user_id
+      WHERE daily_plan_tasks.id = ${planTaskId}
+        AND daily_plan_tasks.user_id = ${userId}
+        AND daily_plans.plan_date = ${sourceDate}::date
+        AND daily_plan_tasks.plan_status = 'planned'
+        AND tasks.status IN ('open', 'in_progress')
+      FOR UPDATE OF daily_plan_tasks, tasks
+    ),
+    target_plan AS (
+      INSERT INTO daily_plans (user_id, plan_date, available_minutes)
+      SELECT ${userId}, ${targetDate}::date, 0
+      FROM source_task
+      WHERE true
+      ON CONFLICT (user_id, plan_date)
+      DO UPDATE SET updated_at = daily_plans.updated_at
+      RETURNING id, user_id
+    ),
+    locked_plan AS MATERIALIZED (
+      SELECT daily_plans.id, daily_plans.user_id
+      FROM daily_plans
+      INNER JOIN target_plan
+        ON target_plan.id = daily_plans.id
+        AND target_plan.user_id = daily_plans.user_id
+      FOR UPDATE OF daily_plans
+    ),
+    next_position AS (
+      SELECT
+        locked_plan.id AS daily_plan_id,
+        locked_plan.user_id,
+        COALESCE(MAX(daily_plan_tasks.position), -1) + 1 AS position
+      FROM locked_plan
+      LEFT JOIN daily_plan_tasks
+        ON daily_plan_tasks.daily_plan_id = locked_plan.id
+        AND daily_plan_tasks.user_id = locked_plan.user_id
+      GROUP BY locked_plan.id, locked_plan.user_id
+    ),
+    inserted AS (
+      INSERT INTO daily_plan_tasks (
+        daily_plan_id,
+        task_id,
+        user_id,
+        position,
+        plan_status,
+        carried_forward
+      )
+      SELECT
+        next_position.daily_plan_id,
+        source_task.task_id,
+        source_task.user_id,
+        next_position.position,
+        'planned',
+        true
+      FROM source_task
+      INNER JOIN next_position
+        ON next_position.user_id = source_task.user_id
+      ON CONFLICT (daily_plan_id, task_id) DO NOTHING
+      RETURNING id, daily_plan_id, user_id
+    ),
+    updated_plan AS (
+      UPDATE daily_plans
+      SET updated_at = now()
+      FROM inserted
+      WHERE daily_plans.id = inserted.daily_plan_id
+        AND daily_plans.user_id = inserted.user_id
+      RETURNING daily_plans.id
+    )
+    SELECT inserted.id
+    FROM inserted
+    INNER JOIN updated_plan
+      ON updated_plan.id = inserted.daily_plan_id
+  `;
+  const parsedRows = z.array(z.object({ id: z.uuid() })).safeParse(rows);
+
+  if (!parsedRows.success) {
+    throw new Error("The database returned an invalid carried-forward task.");
+  }
+
+  return parsedRows.data[0]?.id ?? null;
+}
+
 export async function getDailyPlanForUser(userId: string, planDate: string) {
   const [plan] = await db
     .select({

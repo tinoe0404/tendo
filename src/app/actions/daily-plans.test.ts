@@ -444,7 +444,7 @@ describe("Today plan server actions", () => {
 
     expect(result).toEqual({
       ok: false,
-      error: "This task is no longer part of today's plan.",
+      error: "This task is no longer part of the selected plan.",
     });
     expect(mocks.removeDailyPlanTaskForUser).toHaveBeenCalledWith(
       USER_A_ID,

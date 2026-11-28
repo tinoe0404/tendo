@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition, type FormEvent } from "react";
+import { useEffect, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -14,10 +14,46 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { TaskInboxFilters } from "@/schemas/task";
+import { getLocalDateString } from "@/tasks/dates";
 
-export function TaskInboxControls({ filters }: { filters: TaskInboxFilters }) {
+export function TaskInboxControls({
+  filters,
+  appliedLocalDate,
+}: {
+  filters: TaskInboxFilters;
+  appliedLocalDate?: string;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (filters.due === "all") {
+      return;
+    }
+
+    let requestedLocalDate: string | undefined;
+    const synchronizeLocalDate = () => {
+      const localDate = getLocalDateString();
+
+      if (appliedLocalDate === localDate || requestedLocalDate === localDate) {
+        return;
+      }
+
+      requestedLocalDate = localDate;
+      const params = new URLSearchParams(window.location.search);
+      params.set("localDate", localDate);
+      router.replace(`/tasks?${params.toString()}`, { scroll: false });
+    };
+
+    synchronizeLocalDate();
+    const timer = window.setInterval(synchronizeLocalDate, 60_000);
+    window.addEventListener("focus", synchronizeLocalDate);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", synchronizeLocalDate);
+    };
+  }, [appliedLocalDate, filters.due, router]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,6 +66,10 @@ export function TaskInboxControls({ filters }: { filters: TaskInboxFilters }) {
       if (typeof value === "string" && value !== "") {
         params.set(key, value);
       }
+    }
+
+    if (formData.get("due") !== "all") {
+      params.set("localDate", getLocalDateString());
     }
 
     const query = params.toString();

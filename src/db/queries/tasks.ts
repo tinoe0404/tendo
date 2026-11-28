@@ -73,6 +73,26 @@ export async function updateTaskForUser(
   return task !== undefined;
 }
 
+export async function rescheduleTaskForUser(
+  userId: string,
+  taskId: string,
+  dueDate: string,
+): Promise<boolean> {
+  const [task] = await db
+    .update(tasks)
+    .set({ dueDate, updatedAt: new Date() })
+    .where(
+      and(
+        eq(tasks.id, taskId),
+        eq(tasks.userId, userId),
+        inArray(tasks.status, ["open", "in_progress"]),
+      ),
+    )
+    .returning({ id: tasks.id });
+
+  return task !== undefined;
+}
+
 export async function deleteTaskForUser(
   userId: string,
   taskId: string,

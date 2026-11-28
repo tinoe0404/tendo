@@ -16,14 +16,17 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { TaskEditForm } from "./task-edit-form";
+import { TaskRescheduleDialog } from "./task-reschedule-dialog";
 
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
 
 export function TaskActions({
   task,
+  todayDate,
   onDeleted,
 }: {
   task: ActiveTask;
+  todayDate?: string;
   onDeleted: (title: string) => void;
 }) {
   const router = useRouter();
@@ -88,6 +91,16 @@ export function TaskActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {todayDate && (
+        <TaskRescheduleDialog
+          task={task}
+          todayDate={todayDate}
+          onSaved={() => {
+            setStatus("Due date updated.");
+            router.refresh();
+          }}
+        />
+      )}
       <Dialog open={editOpen} onOpenChange={handleEditOpenChange}>
         <DialogTrigger
           render={

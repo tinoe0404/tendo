@@ -78,6 +78,11 @@ export const updateTaskSchema = createTaskSchema.extend({
   taskId: taskIdSchema,
 });
 
+export const rescheduleTaskSchema = z.object({
+  taskId: taskIdSchema,
+  dueDate: z.iso.date(),
+});
+
 export const taskCompletionSchema = z.object({
   taskId: taskIdSchema,
   completed: z.boolean(),

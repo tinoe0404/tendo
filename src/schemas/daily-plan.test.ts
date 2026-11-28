@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDailyPlanTaskSchema,
+  carryForwardDailyPlanTaskSchema,
   confirmDailyPlanSchema,
   completeDailyPlanTaskSchema,
   dailyPlanDateSchema,
@@ -42,6 +43,22 @@ describe("daily plan schemas", () => {
       addDailyPlanTaskSchema.safeParse({
         planDate: "2026-11-28",
         taskId: "not-a-uuid",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("allows carrying a plan task only to a later date", () => {
+    const input = {
+      sourceDate: "2026-11-28",
+      targetDate: "2026-11-29",
+      planTaskId: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+    };
+
+    expect(carryForwardDailyPlanTaskSchema.safeParse(input).success).toBe(true);
+    expect(
+      carryForwardDailyPlanTaskSchema.safeParse({
+        ...input,
+        targetDate: input.sourceDate,
       }).success,
     ).toBe(false);
   });

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   createTaskForUser: vi.fn(),
   updateTaskForUser: vi.fn(),
   deleteTaskForUser: vi.fn(),
+  rescheduleTaskForUser: vi.fn(),
   setTaskCompletionForUser: vi.fn(),
   logTaskFailure: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock("@/db/queries/tasks", () => ({
   createTaskForUser: mocks.createTaskForUser,
   updateTaskForUser: mocks.updateTaskForUser,
   deleteTaskForUser: mocks.deleteTaskForUser,
+  rescheduleTaskForUser: mocks.rescheduleTaskForUser,
   setTaskCompletionForUser: mocks.setTaskCompletionForUser,
 }));
 
@@ -27,6 +29,7 @@ vi.mock("@/tasks/log", () => ({
 import {
   createTaskAction,
   deleteTaskAction,
+  rescheduleTaskAction,
   setTaskCompletionAction,
   updateTaskAction,
 } from "./tasks";
@@ -69,6 +72,7 @@ beforeEach(() => {
   mocks.createTaskForUser.mockResolvedValue(createdTask);
   mocks.updateTaskForUser.mockResolvedValue(true);
   mocks.deleteTaskForUser.mockResolvedValue(true);
+  mocks.rescheduleTaskForUser.mockResolvedValue(true);
   mocks.setTaskCompletionForUser.mockResolvedValue(true);
 });
 
@@ -230,6 +234,51 @@ describe("task creation server action", () => {
     expect(mocks.logTaskFailure).toHaveBeenCalledWith(
       "update",
       expect.any(Error),
+    );
+  });
+
+  it("reschedules an existing task for the authenticated user", async () => {
+    const result = await rescheduleTaskAction({
+      taskId: createdTask.id,
+      dueDate: "2026-11-28",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.rescheduleTaskForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      createdTask.id,
+      "2026-11-28",
+    );
+    expect(mocks.createTaskForUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid reschedule date without writing", async () => {
+    const result = await rescheduleTaskAction({
+      taskId: createdTask.id,
+      dueDate: "2026-02-30",
+    });
+
+    expect(result).toMatchObject({ ok: false });
+    expect(mocks.getCurrentSession).not.toHaveBeenCalled();
+    expect(mocks.rescheduleTaskForUser).not.toHaveBeenCalled();
+  });
+
+  it("does not let a user reschedule another user's task", async () => {
+    mocks.rescheduleTaskForUser.mockResolvedValue(false);
+
+    const result = await rescheduleTaskAction({
+      taskId: USER_B_TASK_ID,
+      dueDate: "2026-12-01",
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: "This active task is no longer available.",
+    });
+    expect(mocks.rescheduleTaskForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      USER_B_TASK_ID,
+      "2026-12-01",
     );
   });
 

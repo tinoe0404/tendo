@@ -25,6 +25,17 @@ export const addDailyPlanTaskSchema = z.object({
   taskId: z.uuid(),
 });
 
+export const carryForwardDailyPlanTaskSchema = z
+  .object({
+    sourceDate: dailyPlanDateSchema,
+    targetDate: dailyPlanDateSchema,
+    planTaskId: z.uuid(),
+  })
+  .refine(({ sourceDate, targetDate }) => targetDate > sourceDate, {
+    message: "Choose a future date for the carried-forward task.",
+    path: ["targetDate"],
+  });
+
 export const removeDailyPlanTaskSchema = z.object({
   planDate: dailyPlanDateSchema,
   planTaskId: z.uuid(),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createTaskSchema,
+  rescheduleTaskSchema,
   taskCompletionSchema,
   taskInboxFiltersSchema,
 } from "./task";
@@ -84,6 +85,27 @@ describe("task creation schema", () => {
       taskCompletionSchema.safeParse({
         taskId: "not-a-uuid",
         completed: "true",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates rescheduling dates as real ISO calendar dates", () => {
+    expect(
+      rescheduleTaskSchema.safeParse({
+        taskId: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+        dueDate: "2026-11-28",
+      }).success,
+    ).toBe(true);
+    expect(
+      rescheduleTaskSchema.safeParse({
+        taskId: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+        dueDate: "2026-02-30",
+      }).success,
+    ).toBe(false);
+    expect(
+      rescheduleTaskSchema.safeParse({
+        taskId: "not-a-uuid",
+        dueDate: "2026-12-01",
       }).success,
     ).toBe(false);
   });

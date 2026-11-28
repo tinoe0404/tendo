@@ -77,6 +77,7 @@ import {
   getTaskCountsForUser,
   listActiveTasksForUser,
   listCompletedTasksForUser,
+  rescheduleTaskForUser,
   setTaskCompletionForUser,
   updateTaskForUser,
 } from "./tasks";
@@ -189,6 +190,34 @@ describe("task database queries", () => {
       false,
     );
     expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
+  });
+
+  it("reschedules only an active task owned by the user", async () => {
+    const updated = await rescheduleTaskForUser(userId, task.id, "2026-11-28");
+
+    expect(updated).toBe(true);
+    expect(mocks.updateSet).toHaveBeenCalledWith({
+      dueDate: "2026-11-28",
+      updatedAt: expect.any(Date),
+    });
+    expect(mocks.eq).toHaveBeenCalledWith(tasks.id, task.id);
+    expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
+    expect(mocks.inArray).toHaveBeenCalledWith(tasks.status, [
+      "open",
+      "in_progress",
+    ]);
+  });
+
+  it("does not reschedule completed or foreign tasks", async () => {
+    mocks.updateReturning.mockResolvedValueOnce([]);
+
+    await expect(
+      rescheduleTaskForUser(userId, task.id, "2026-12-01"),
+    ).resolves.toBe(false);
+    expect(mocks.inArray).toHaveBeenCalledWith(tasks.status, [
+      "open",
+      "in_progress",
+    ]);
   });
 
   it("deletes only the owner's task", async () => {

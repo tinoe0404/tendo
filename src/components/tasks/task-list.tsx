@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { TaskInboxFilters } from "@/schemas/task";
+import {
+  getDueDateCategory,
+  getLocalDateString,
+  isTaskOverdue,
+  type DueDateCategory,
+} from "@/tasks/dates";
+import { DueDateBadge } from "./due-date-badge";
 import { TaskCompletionControl } from "./task-completion-control";
 import { TaskActions } from "./task-actions";
 import type { listActiveTasksForUser } from "@/db/queries/tasks";
-import { getDueDateCategory, type DueDateCategory } from "@/tasks/dates";
 
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
 
@@ -22,43 +28,6 @@ const dueDateGroups: {
   { key: "no-date", label: "No due date" },
 ];
 
-function formatDueDate(dueDate: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(`${dueDate}T00:00:00Z`));
-}
-
-function DueDateBadge({
-  dueDate,
-  todayDate,
-}: {
-  dueDate: string | null;
-  todayDate: string;
-}) {
-  if (dueDate === null) {
-    return <Badge variant="outline">No due date</Badge>;
-  }
-
-  const category = getDueDateCategory(dueDate, todayDate);
-  const text =
-    category === "overdue"
-      ? `Overdue · ${formatDueDate(dueDate)}`
-      : category === "today"
-        ? "Due today"
-        : category === "tomorrow"
-          ? "Due tomorrow"
-          : `Due ${formatDueDate(dueDate)}`;
-  const variant =
-    category === "overdue"
-      ? "destructive"
-      : category === "today" || category === "tomorrow"
-        ? "warning"
-        : "outline";
-
-  return <Badge variant={variant}>{text}</Badge>;
-}
-
 function TaskRow({
   task,
   todayDate,
@@ -66,14 +35,14 @@ function TaskRow({
   onChanged,
 }: {
   task: ActiveTask;
-  todayDate: string;
+  todayDate?: string;
   onDeleted: (title: string) => void;
   onChanged: (title: string, completed: boolean) => void;
 }) {
   return (
     <li>
       <Card>
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:p-5">
           <div className="min-w-0 space-y-1">
             <h3 className="font-medium break-words">{task.title}</h3>
             {task.description && (
@@ -82,7 +51,11 @@ function TaskRow({
               </p>
             )}
             <div className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs">
-              <DueDateBadge dueDate={task.dueDate} todayDate={todayDate} />
+              <DueDateBadge
+                dueDate={task.dueDate}
+                todayDate={todayDate}
+                status={task.status}
+              />
               {task.estimatedDuration !== null && (
                 <span>{task.estimatedDuration} min</span>
               )}
@@ -109,8 +82,20 @@ function TaskRow({
               completed={false}
               onChanged={onChanged}
             />
-            <TaskActions task={task} onDeleted={onDeleted} />
+            <TaskActions
+              task={task}
+              todayDate={todayDate}
+              onDeleted={onDeleted}
+            />
           </div>
+          {todayDate &&
+            task.dueDate &&
+            isTaskOverdue(task.dueDate, todayDate, task.status) && (
+              <p className="text-muted-foreground text-xs sm:basis-full">
+                Leave the date unchanged to keep this task overdue, or choose
+                Reschedule.
+              </p>
+            )}
         </CardContent>
       </Card>
     </li>
@@ -121,24 +106,39 @@ export function TaskList({
   tasks,
   error,
   filters,
-  todayDate,
+  appliedLocalDate,
 }: {
   tasks: ActiveTask[];
   error?: string;
   filters: TaskInboxFilters;
-  todayDate: string;
+  appliedLocalDate?: string;
 }) {
   const [notice, setNotice] = useState("");
+  const [localDate, setLocalDate] = useState<string>();
+  const dateFilterPending =
+    filters.due !== "all" && localDate !== appliedLocalDate;
   const hasFilters =
     Boolean(filters.q) || filters.priority !== "all" || filters.due !== "all";
   const groupedByDueDate = filters.sort === "due-date" && filters.due === "all";
+
+  useEffect(() => {
+    const updateLocalDate = () => setLocalDate(getLocalDateString());
+    updateLocalDate();
+    const timer = window.setInterval(updateLocalDate, 60_000);
+    window.addEventListener("focus", updateLocalDate);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", updateLocalDate);
+    };
+  }, []);
 
   function renderTaskRows(taskRows: ActiveTask[]) {
     return taskRows.map((task) => (
       <TaskRow
         key={task.id}
         task={task}
-        todayDate={todayDate}
+        todayDate={localDate}
         onDeleted={(title) => setNotice(`Task deleted: ${title}.`)}
         onChanged={(title, completed) =>
           setNotice(
@@ -168,6 +168,17 @@ export function TaskList({
           {notice}
         </p>
       </>
+    );
+  }
+
+  if (dateFilterPending) {
+    return (
+      <Card>
+        <EmptyState
+          title="Updating due-date filter"
+          description="Applying today's date in your local time zone."
+        />
+      </Card>
     );
   }
 
@@ -201,11 +212,15 @@ export function TaskList({
 
   return (
     <>
-      {groupedByDueDate ? (
+      {groupedByDueDate && localDate ? (
         <div className="space-y-6">
           {dueDateGroups.map((group) => {
             const groupTasks = tasks.filter((task) => {
-              const category = getDueDateCategory(task.dueDate, todayDate);
+              const category = getDueDateCategory(
+                task.dueDate,
+                localDate,
+                task.status,
+              );
               return group.key === "upcoming"
                 ? category === "tomorrow" || category === "future"
                 : category === group.key;

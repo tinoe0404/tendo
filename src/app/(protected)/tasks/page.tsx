@@ -4,8 +4,8 @@ import { TaskInboxControls } from "@/components/tasks/task-inbox-controls";
 import { QuickAddTaskDialog } from "@/components/tasks/quick-add-task-dialog";
 import { TaskList } from "@/components/tasks/task-list";
 import { listActiveTasksForUser } from "@/db/queries/tasks";
+import { dailyPlanDateSchema } from "@/schemas/daily-plan";
 import { taskInboxFiltersSchema, type TaskInboxFilters } from "@/schemas/task";
-import { getUtcDateString } from "@/tasks/dates";
 import { logTaskFailure } from "@/tasks/log";
 
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
@@ -34,6 +34,12 @@ export default async function TasksPage({
   }
 
   const params = await searchParams;
+  const parsedLocalDate = dailyPlanDateSchema.safeParse(
+    firstSearchParam(params.localDate),
+  );
+  const appliedLocalDate = parsedLocalDate.success
+    ? parsedLocalDate.data
+    : undefined;
   const parsedFilters = taskInboxFiltersSchema.safeParse({
     q: firstSearchParam(params.q),
     priority: firstSearchParam(params.priority),
@@ -41,18 +47,17 @@ export default async function TasksPage({
     sort: firstSearchParam(params.sort),
   });
   const filters = parsedFilters.success ? parsedFilters.data : defaultFilters;
-  const todayDate = getUtcDateString();
   let tasks: ActiveTask[] = [];
   let error = parsedFilters.success
     ? undefined
     : (parsedFilters.error.issues[0]?.message ??
       "Check the search and filter values.");
 
-  if (!error) {
+  if (!error && (filters.due === "all" || appliedLocalDate)) {
     try {
       tasks = await listActiveTasksForUser(session.user.id, {
         filters,
-        todayDate,
+        ...(appliedLocalDate ? { todayDate: appliedLocalDate } : {}),
       });
     } catch (cause) {
       logTaskFailure("list", cause);
@@ -79,12 +84,13 @@ export default async function TasksPage({
           filters.sort,
         ])}
         filters={filters}
+        appliedLocalDate={appliedLocalDate}
       />
       <TaskList
         tasks={tasks}
         error={error}
         filters={filters}
-        todayDate={todayDate}
+        appliedLocalDate={appliedLocalDate}
       />
     </section>
   );

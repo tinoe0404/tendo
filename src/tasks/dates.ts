@@ -1,5 +1,8 @@
 export type DueDateCategory =
-  "no-date" | "overdue" | "today" | "tomorrow" | "future";
+  "no-date" | "past" | "overdue" | "today" | "tomorrow" | "future";
+
+export type TaskOverdueStatus =
+  "open" | "in_progress" | "completed" | "cancelled" | "deleted";
 
 export function getUtcDateString(date = new Date()): string {
   return date.toISOString().slice(0, 10);
@@ -26,16 +29,31 @@ export function getUtcTomorrow(today: string): string {
   return getUtcDateString(date);
 }
 
+export function isTaskOverdue(
+  dueDate: string | null,
+  today: string,
+  status: TaskOverdueStatus = "open",
+): boolean {
+  return (
+    dueDate !== null &&
+    dueDate < today &&
+    status !== "completed" &&
+    status !== "cancelled" &&
+    status !== "deleted"
+  );
+}
+
 export function getDueDateCategory(
   dueDate: string | null,
   today: string,
+  status: TaskOverdueStatus = "open",
 ): DueDateCategory {
   if (dueDate === null) {
     return "no-date";
   }
 
   if (dueDate < today) {
-    return "overdue";
+    return isTaskOverdue(dueDate, today, status) ? "overdue" : "past";
   }
 
   if (dueDate === today) {

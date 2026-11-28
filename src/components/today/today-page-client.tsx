@@ -30,9 +30,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DueDateBadge } from "@/components/tasks/due-date-badge";
+import { TaskRescheduleDialog } from "@/components/tasks/task-reschedule-dialog";
 import type {
   getDailyPlanForUser,
   listAvailableDailyPlanTasksForUser,
@@ -45,11 +48,7 @@ import {
   type CapacityAware,
 } from "@/planning/workload";
 import { MAX_DAILY_AVAILABLE_MINUTES } from "@/schemas/daily-plan";
-import {
-  formatLocalDateString,
-  getDueDateCategory,
-  getLocalDateString,
-} from "@/tasks/dates";
+import { formatLocalDateString, getLocalDateString } from "@/tasks/dates";
 
 type TodayPlan = NonNullable<Awaited<ReturnType<typeof getDailyPlanForUser>>>;
 type PlannedTask = TodayPlan["tasks"][number];
@@ -191,12 +190,14 @@ function RecommendationRow({
   canAdd,
   onAdded,
   onDismiss,
+  onRescheduled,
 }: {
   recommendation: CapacityAware<TaskRecommendation>;
   planDate: string;
   canAdd: boolean;
   onAdded: (recommendation: TaskRecommendation, planTaskId: string) => void;
   onDismiss: (recommendation: TaskRecommendation) => void;
+  onRescheduled: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
@@ -248,11 +249,11 @@ function RecommendationRow({
                 {recommendation.carriedForward && (
                   <Badge variant="warning">Carried forward</Badge>
                 )}
-                {recommendation.dueDate && (
-                  <span className="text-muted-foreground text-xs">
-                    {formatDueDate(recommendation.dueDate, planDate)}
-                  </span>
-                )}
+                <DueDateBadge
+                  dueDate={recommendation.dueDate}
+                  todayDate={planDate}
+                  status={recommendation.status}
+                />
                 {recommendation.estimatedDuration !== null && (
                   <span className="text-muted-foreground text-xs">
                     {recommendation.estimatedDuration} min
@@ -300,6 +301,16 @@ function RecommendationRow({
               >
                 Dismiss
               </Button>
+              <TaskRescheduleDialog
+                task={{
+                  id: recommendation.taskId,
+                  title: recommendation.title,
+                  dueDate: recommendation.dueDate,
+                  status: recommendation.status,
+                }}
+                todayDate={planDate}
+                onSaved={onRescheduled}
+              />
             </div>
           </div>
           <ul
@@ -326,31 +337,6 @@ function RecommendationRow({
   );
 }
 
-function formatDueDate(dueDate: string, todayDate: string) {
-  const category = getDueDateCategory(dueDate, todayDate);
-
-  if (category === "overdue") {
-    return `Overdue · ${formatDate(dueDate)}`;
-  }
-
-  if (category === "today") {
-    return "Due today";
-  }
-
-  if (category === "tomorrow") {
-    return "Due tomorrow";
-  }
-
-  return `Due ${formatDate(dueDate)}`;
-}
-
-function formatDate(dateString: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(`${dateString}T00:00:00.000Z`));
-}
-
 function PlannedTaskRow({
   task,
   planDate,
@@ -360,6 +346,7 @@ function PlannedTaskRow({
   onCompleted,
   onRemoved,
   onMove,
+  onRescheduled,
 }: {
   task: PlannedTask;
   planDate: string;
@@ -369,9 +356,11 @@ function PlannedTaskRow({
   onCompleted: (planTaskId: string, title: string) => void;
   onRemoved: (task: PlannedTask) => void;
   onMove: (planTaskId: string, direction: -1 | 1) => void;
+  onRescheduled: () => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
+  const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
   const completed = task.status === "completed";
 
   function handleComplete() {
@@ -421,11 +410,11 @@ function PlannedTaskRow({
               >
                 {task.priority}
               </Badge>
-              {task.dueDate && (
-                <span className="text-muted-foreground text-xs">
-                  {formatDueDate(task.dueDate, planDate)}
-                </span>
-              )}
+              <DueDateBadge
+                dueDate={task.dueDate}
+                todayDate={planDate}
+                status={task.status}
+              />
               {task.estimatedDuration !== null && (
                 <span className="text-muted-foreground text-xs">
                   {task.estimatedDuration} min
@@ -483,18 +472,41 @@ function PlannedTaskRow({
               <ArrowDown aria-hidden="true" />
               <span className="sr-only">Move down</span>
             </Button>
+            <TaskRescheduleDialog
+              task={{
+                id: task.taskId,
+                title: task.title,
+                dueDate: task.dueDate,
+                status: task.status,
+              }}
+              todayDate={planDate}
+              onSaved={onRescheduled}
+            />
             <Button
               type="button"
               variant="outline"
               className="min-h-11 flex-1 sm:flex-none"
               disabled={pending || actionsPending}
-              onClick={() => onRemoved(task)}
+              onClick={() => setRemoveDialogOpen(true)}
             >
               Remove from plan
             </Button>
           </div>
         </CardContent>
       </Card>
+      <ConfirmationDialog
+        open={removeDialogOpen}
+        onOpenChange={setRemoveDialogOpen}
+        title="Remove from today's plan?"
+        description={`This removes today's plan link for ${task.title}. The task and its previous plan history will remain in My Tasks.`}
+        confirmLabel="Remove from plan"
+        pending={pending || actionsPending}
+        closeOnConfirm={false}
+        onConfirm={() => {
+          onRemoved(task);
+          setRemoveDialogOpen(false);
+        }}
+      />
     </li>
   );
 }
@@ -1085,6 +1097,15 @@ export function TodayPageClient() {
     setNotice("Available time saved.");
   }
 
+  function handleTaskRescheduled(title: string) {
+    if (!todayDate) {
+      return;
+    }
+
+    void loadPlan(todayDate);
+    setNotice(`Due date updated for ${title}.`);
+  }
+
   function handleConfirmPlan() {
     if (!todayDate) {
       return;
@@ -1337,6 +1358,7 @@ export function TodayPageClient() {
                 onCompleted={handleCompleted}
                 onRemoved={handleRemoved}
                 onMove={handleMoveTask}
+                onRescheduled={() => handleTaskRescheduled(task.title)}
               />
             ))}
           </ul>
@@ -1428,6 +1450,9 @@ export function TodayPageClient() {
                 canAdd={plan !== null}
                 onAdded={handleAdded}
                 onDismiss={handleDismiss}
+                onRescheduled={() =>
+                  handleTaskRescheduled(recommendation.title)
+                }
               />
             ))}
           </ul>

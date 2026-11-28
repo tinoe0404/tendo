@@ -39,6 +39,7 @@ vi.mock("../client", () => ({
 
 import {
   addTaskToDailyPlanForUser,
+  carryForwardDailyPlanTaskForUser,
   completeDailyPlanTaskForUser,
   confirmDailyPlanForUser,
   createDailyPlanForUser,
@@ -170,6 +171,49 @@ describe("daily plan database queries", () => {
 
     await expect(
       addTaskToDailyPlanForUser(USER_ID, PLAN_DATE, PLAN_TASK_ID),
+    ).resolves.toBeNull();
+  });
+
+  it("carries the existing task forward transactionally without duplicating it", async () => {
+    mocks.sqlClient.mockResolvedValueOnce([{ id: PLAN_TASK_ID }]);
+
+    await expect(
+      carryForwardDailyPlanTaskForUser(
+        USER_ID,
+        PLAN_DATE,
+        "2026-11-29",
+        PLAN_TASK_ID,
+      ),
+    ).resolves.toBe(PLAN_TASK_ID);
+
+    const query = mocks.sqlClient.mock.calls[0]?.[0];
+    const queryText = Array.isArray(query) ? query.join("") : "";
+    expect(queryText).toContain("daily_plans.plan_date =");
+    expect(queryText).toContain("daily_plan_tasks.plan_status = 'planned'");
+    expect(queryText).toContain("tasks.status IN ('open', 'in_progress')");
+    expect(queryText).toContain("FOR UPDATE OF daily_plan_tasks, tasks");
+    expect(queryText).toContain("INSERT INTO daily_plans");
+    expect(queryText).toContain("INSERT INTO daily_plan_tasks");
+    expect(queryText).toContain(
+      "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
+    );
+    expect(queryText).not.toContain("INSERT INTO tasks");
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+    expect(mocks.sqlClient.mock.calls[0]).toContain("2026-11-29");
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_TASK_ID);
+  });
+
+  it("returns null when a carried-forward membership already exists", async () => {
+    mocks.sqlClient.mockResolvedValueOnce([]);
+
+    await expect(
+      carryForwardDailyPlanTaskForUser(
+        USER_ID,
+        PLAN_DATE,
+        "2026-11-29",
+        PLAN_TASK_ID,
+      ),
     ).resolves.toBeNull();
   });
 

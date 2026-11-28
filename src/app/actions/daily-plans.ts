@@ -263,7 +263,7 @@ export async function removeTodayPlanTaskAction(input: {
     if (!removed) {
       return {
         ok: false,
-        error: "This task is no longer part of today's plan.",
+        error: "This task is no longer part of the selected plan.",
       };
     }
 
@@ -273,7 +273,7 @@ export async function removeTodayPlanTaskAction(input: {
     return {
       ok: false,
       error:
-        "This task couldn't be removed from today's plan. Please try again.",
+        "This task couldn't be removed from the selected plan. Please try again.",
     };
   }
 }

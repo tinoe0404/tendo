@@ -1,5 +1,6 @@
 import { isValidEstimatedDuration } from "./workload";
 import { identifyCarryForwardTaskIds } from "./carry-forward";
+import { isTaskOverdue } from "@/tasks/dates";
 
 export type RecommendationCandidate = {
   id: string;
@@ -57,7 +58,7 @@ function getRecommendation(candidate: RecommendationCandidate, today: string) {
     candidate.estimatedDuration,
   );
 
-  if (candidate.dueDate && candidate.dueDate < today) {
+  if (isTaskOverdue(candidate.dueDate, today, candidate.status)) {
     score += 100;
     reasons.push("This task is overdue.");
   } else if (candidate.dueDate === today) {
