@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   where: vi.fn(),
   limit: vi.fn(),
   orderBy: vi.fn(),
+  sqlClientTransaction: vi.fn(),
   eq: vi.fn((column: unknown, value: unknown) => ({ column, value })),
   and: vi.fn((...conditions: unknown[]) => ({ conditions })),
   inArray: vi.fn((column: unknown, values: unknown[]) => ({
@@ -31,10 +32,13 @@ vi.mock("drizzle-orm", async (importOriginal) => {
 
 vi.mock("../client", () => ({
   db: { select: mocks.select },
-  sqlClient: mocks.sqlClient,
+  sqlClient: Object.assign(mocks.sqlClient, {
+    transaction: mocks.sqlClientTransaction,
+  }),
 }));
 
 import {
+  addTaskToDailyPlanForUser,
   completeDailyPlanTaskForUser,
   getDailyPlanForUser,
 } from "./daily-plans";
@@ -69,6 +73,10 @@ beforeEach(() => {
   mocks.limit.mockResolvedValue([plan]);
   mocks.orderBy.mockResolvedValue([plannedTask]);
   mocks.sqlClient.mockResolvedValue([{ id: PLAN_TASK_ID }]);
+  mocks.sqlClientTransaction.mockResolvedValue([
+    [{ id: PLAN_ID }],
+    [{ id: PLAN_TASK_ID }],
+  ]);
 });
 
 describe("daily plan database queries", () => {
@@ -109,6 +117,31 @@ describe("daily plan database queries", () => {
     expect(result).toBeNull();
     expect(mocks.select).toHaveBeenCalledOnce();
     expect(mocks.orderBy).not.toHaveBeenCalled();
+  });
+
+  it("adds only an active owner's task to an existing plan", async () => {
+    const result = await addTaskToDailyPlanForUser(
+      USER_ID,
+      PLAN_DATE,
+      PLAN_TASK_ID,
+    );
+
+    expect(result).toBe(PLAN_TASK_ID);
+    expect(mocks.sqlClient).toHaveBeenCalledTimes(2);
+    expect(mocks.sqlClientTransaction).toHaveBeenCalledOnce();
+    expect(mocks.sqlClientTransaction.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+    expect(mocks.sqlClient.mock.calls[1]).toContain(PLAN_TASK_ID);
+    expect(mocks.sqlClient.mock.calls[1]).toContain(USER_ID);
+  });
+
+  it("returns null when the plan task already exists or no plan is available", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([[{ id: PLAN_ID }], []]);
+
+    await expect(
+      addTaskToDailyPlanForUser(USER_ID, PLAN_DATE, PLAN_TASK_ID),
+    ).resolves.toBeNull();
   });
 
   it("completes a plan entry atomically using the owner, date, and entry ID", async () => {

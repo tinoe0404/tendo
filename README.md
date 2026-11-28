@@ -7,7 +7,7 @@ This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
 creation, editing, completion, reopening, permanent deletion, an active inbox,
 completed-task history, inbox search, filters and sorting, and the Today view
-of an existing daily plan.
+of an existing daily plan with deterministic task recommendations.
 
 ## Technology stack
 
@@ -88,6 +88,7 @@ src/
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
+├── planning/        # Deterministic daily task recommendation rules
 ├── schemas/         # Shared Zod validation schemas
 └── types/           # Shared TypeScript types
 ```
@@ -110,8 +111,10 @@ navigation bar.
 The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
 `/completed`. `/tasks` provides task creation and the active task inbox;
 `/today` displays the authenticated user's local-date plan and allows planned
-tasks to be completed; `/completed` preserves completed tasks and allows
-reopening them. Upcoming remains a placeholder for later planning features.
+tasks to be completed, with rule-based suggestions that users may add to an
+existing plan or dismiss for the current page view; `/completed` preserves
+completed tasks and allows reopening them. Upcoming remains a placeholder for
+later planning features.
 Password settings remain available at `/settings/password`.
 
 Task counts and previews are fetched server-side for the authenticated user.

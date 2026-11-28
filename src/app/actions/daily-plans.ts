@@ -2,23 +2,31 @@
 
 import { getCurrentSession } from "@/auth/session";
 import {
+  addTaskToDailyPlanForUser,
   completeDailyPlanTaskForUser,
   getDailyPlanForUser,
 } from "@/db/queries/daily-plans";
+import { listRecommendationCandidatesForUser } from "@/db/queries/recommendations";
 import {
+  addDailyPlanTaskSchema,
   completeDailyPlanTaskSchema,
   dailyPlanDateSchema,
 } from "@/schemas/daily-plan";
 import { logTaskFailure } from "@/tasks/log";
+import { recommendTasks } from "@/planning/recommendations";
 
 type TodayPlanResult =
   | {
       ok: true;
       plan: Awaited<ReturnType<typeof getDailyPlanForUser>>;
+      recommendations: ReturnType<typeof recommendTasks>;
     }
   | { ok: false; error: string };
 
 type DailyPlanMutationResult = { ok: true } | { ok: false; error: string };
+
+type AddDailyPlanTaskResult =
+  { ok: true; planTaskId: string } | { ok: false; error: string };
 
 export async function getTodayPlanAction(
   planDate: string,
@@ -36,13 +44,65 @@ export async function getTodayPlanAction(
       return { ok: false, error: "Sign in to view your daily plan." };
     }
 
-    const plan = await getDailyPlanForUser(session.user.id, parsedDate.data);
-    return { ok: true, plan };
+    const [plan, candidates] = await Promise.all([
+      getDailyPlanForUser(session.user.id, parsedDate.data),
+      listRecommendationCandidatesForUser(session.user.id, parsedDate.data),
+    ]);
+
+    return {
+      ok: true,
+      plan,
+      recommendations: recommendTasks(candidates, parsedDate.data),
+    };
   } catch (error) {
     logTaskFailure("today-plan", error);
     return {
       ok: false,
       error: "Your daily plan couldn't be loaded. Please try again.",
+    };
+  }
+}
+
+export async function addTodayRecommendationAction(input: {
+  planDate: string;
+  taskId: string;
+}): Promise<AddDailyPlanTaskResult> {
+  const parsed = addDailyPlanTaskSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "This recommendation is no longer available.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to add a recommendation." };
+    }
+
+    const planTaskId = await addTaskToDailyPlanForUser(
+      session.user.id,
+      parsed.data.planDate,
+      parsed.data.taskId,
+    );
+
+    if (!planTaskId) {
+      return {
+        ok: false,
+        error:
+          "This task couldn't be added. Today's plan may be unavailable or the task may already be planned.",
+      };
+    }
+
+    return { ok: true, planTaskId };
+  } catch (error) {
+    logTaskFailure("today-recommendation-add", error);
+    return {
+      ok: false,
+      error: "This task couldn't be added to today's plan. Please try again.",
     };
   }
 }

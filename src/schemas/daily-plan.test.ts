@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { completeDailyPlanTaskSchema, dailyPlanDateSchema } from "./daily-plan";
+import {
+  addDailyPlanTaskSchema,
+  completeDailyPlanTaskSchema,
+  dailyPlanDateSchema,
+} from "./daily-plan";
 
 describe("daily plan schemas", () => {
   it("accepts valid ISO calendar dates", () => {
@@ -19,6 +23,21 @@ describe("daily plan schemas", () => {
       completeDailyPlanTaskSchema.safeParse({
         planDate: "not-a-date",
         planTaskId: "not-a-uuid",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates the date and task ID for adding a recommendation", () => {
+    expect(
+      addDailyPlanTaskSchema.safeParse({
+        planDate: "2026-11-28",
+        taskId: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+      }).success,
+    ).toBe(true);
+    expect(
+      addDailyPlanTaskSchema.safeParse({
+        planDate: "2026-11-28",
+        taskId: "not-a-uuid",
       }).success,
     ).toBe(false);
   });

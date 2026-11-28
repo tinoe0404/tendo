@@ -1,8 +1,94 @@
 import "server-only";
 
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { db, sqlClient } from "../client";
 import { dailyPlanTasks, dailyPlans, tasks } from "../schema";
+
+export async function addTaskToDailyPlanForUser(
+  userId: string,
+  planDate: string,
+  taskId: string,
+): Promise<string | null> {
+  const [, insertedRows] = await sqlClient.transaction([
+    sqlClient`
+      SELECT id
+      FROM daily_plans
+      WHERE user_id = ${userId}
+        AND plan_date = ${planDate}::date
+      FOR UPDATE
+    `,
+    sqlClient`
+      WITH target_plan AS MATERIALIZED (
+        SELECT id, user_id
+        FROM daily_plans
+        WHERE user_id = ${userId}
+          AND plan_date = ${planDate}::date
+      ),
+      next_position AS (
+        SELECT
+          target_plan.id AS daily_plan_id,
+          target_plan.user_id,
+          COALESCE(MAX(daily_plan_tasks.position), -1) + 1 AS position
+        FROM target_plan
+        LEFT JOIN daily_plan_tasks
+          ON daily_plan_tasks.daily_plan_id = target_plan.id
+          AND daily_plan_tasks.user_id = target_plan.user_id
+        GROUP BY target_plan.id, target_plan.user_id
+      ),
+      active_task AS (
+        SELECT id, user_id
+        FROM tasks
+        WHERE id = ${taskId}
+          AND user_id = ${userId}
+          AND status IN ('open', 'in_progress')
+      ),
+      inserted AS (
+        INSERT INTO daily_plan_tasks (
+          daily_plan_id,
+          task_id,
+          user_id,
+          position,
+          plan_status,
+          carried_forward
+        )
+        SELECT
+          next_position.daily_plan_id,
+          active_task.id,
+          next_position.user_id,
+          next_position.position,
+          'planned',
+          false
+        FROM next_position
+        INNER JOIN active_task
+          ON active_task.user_id = next_position.user_id
+        ON CONFLICT (daily_plan_id, task_id) DO NOTHING
+        RETURNING id, daily_plan_id, user_id
+      ),
+      updated_plan AS (
+        UPDATE daily_plans
+        SET updated_at = now()
+        FROM inserted
+        WHERE daily_plans.id = inserted.daily_plan_id
+          AND daily_plans.user_id = inserted.user_id
+        RETURNING daily_plans.id
+      )
+      SELECT inserted.id
+      FROM inserted
+      INNER JOIN updated_plan
+        ON updated_plan.id = inserted.daily_plan_id
+    `,
+  ]);
+  const parsedRows = z
+    .array(z.object({ id: z.uuid() }))
+    .safeParse(insertedRows);
+
+  if (!parsedRows.success) {
+    throw new Error("The database returned an invalid plan task record.");
+  }
+
+  return parsedRows.data[0]?.id ?? null;
+}
 
 export async function getDailyPlanForUser(userId: string, planDate: string) {
   const [plan] = await db
@@ -106,8 +192,12 @@ export async function completeDailyPlanTaskForUser(
       FROM updated_plan_task
       WHERE daily_plans.id = updated_plan_task.daily_plan_id
         AND daily_plans.user_id = updated_plan_task.user_id
+      RETURNING daily_plans.id
     )
-    SELECT id FROM updated_plan_task
+    SELECT updated_plan_task.id
+    FROM updated_plan_task
+    INNER JOIN updated_plan
+      ON updated_plan.id = updated_plan_task.daily_plan_id
   `;
 
   return rows.length > 0;

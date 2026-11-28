@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { CalendarDays, Check, CircleCheck } from "lucide-react";
 import {
+  addTodayRecommendationAction,
   completeTodayPlanTaskAction,
   getTodayPlanAction,
 } from "@/app/actions/daily-plans";
@@ -13,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { getDailyPlanForUser } from "@/db/queries/daily-plans";
+import type { TaskRecommendation } from "@/planning/recommendations";
 import {
   formatLocalDateString,
   getDueDateCategory,
@@ -21,6 +23,122 @@ import {
 
 type TodayPlan = NonNullable<Awaited<ReturnType<typeof getDailyPlanForUser>>>;
 type PlannedTask = TodayPlan["tasks"][number];
+
+function RecommendationRow({
+  recommendation,
+  planDate,
+  canAdd,
+  onAdded,
+  onDismiss,
+}: {
+  recommendation: TaskRecommendation;
+  planDate: string;
+  canAdd: boolean;
+  onAdded: (recommendation: TaskRecommendation, planTaskId: string) => void;
+  onDismiss: (recommendation: TaskRecommendation) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string>();
+
+  function handleAdd() {
+    setError(undefined);
+    startTransition(async () => {
+      try {
+        const result = await addTodayRecommendationAction({
+          planDate,
+          taskId: recommendation.taskId,
+        });
+
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+
+        onAdded(recommendation, result.planTaskId);
+      } catch {
+        setError(
+          "This task couldn't be added to today's plan. Please try again.",
+        );
+      }
+    });
+  }
+
+  return (
+    <li>
+      <Card>
+        <CardContent className="space-y-4 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0 space-y-2">
+              <h3 className="font-medium break-words">
+                {recommendation.title}
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <Badge
+                  variant={
+                    recommendation.priority === "high"
+                      ? "destructive"
+                      : recommendation.priority === "medium"
+                        ? "warning"
+                        : "secondary"
+                  }
+                >
+                  {recommendation.priority}
+                </Badge>
+                {recommendation.dueDate && (
+                  <span className="text-muted-foreground text-xs">
+                    {formatDueDate(recommendation.dueDate, planDate)}
+                  </span>
+                )}
+                {recommendation.estimatedDuration !== null && (
+                  <span className="text-muted-foreground text-xs">
+                    {recommendation.estimatedDuration} min
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+              <Button
+                type="button"
+                className="min-h-11 flex-1 sm:flex-none"
+                disabled={!canAdd || pending}
+                onClick={handleAdd}
+              >
+                {pending ? "Adding..." : "Add to today's plan"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 flex-1 sm:flex-none"
+                disabled={pending}
+                onClick={() => onDismiss(recommendation)}
+              >
+                Dismiss
+              </Button>
+            </div>
+          </div>
+          <ul
+            aria-label={`Why ${recommendation.title} is recommended`}
+            className="text-muted-foreground list-inside list-disc space-y-1 text-sm"
+          >
+            {recommendation.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+          {!canAdd && (
+            <p className="text-muted-foreground text-xs">
+              A daily plan must exist before a recommendation can be added.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-destructive text-sm">
+              {error}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
 
 function formatDueDate(dueDate: string, todayDate: string) {
   const category = getDueDateCategory(dueDate, todayDate);
@@ -250,6 +368,12 @@ function Overview({
 export function TodayPageClient() {
   const [todayDate, setTodayDate] = useState<string>();
   const [plan, setPlan] = useState<TodayPlan | null>(null);
+  const [recommendations, setRecommendations] = useState<TaskRecommendation[]>(
+    [],
+  );
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState("");
@@ -264,12 +388,15 @@ export function TodayPageClient() {
 
       if (!result.ok) {
         setPlan(null);
+        setRecommendations([]);
         setError(result.error);
       } else {
         setPlan(result.plan);
+        setRecommendations(result.recommendations);
       }
     } catch {
       setPlan(null);
+      setRecommendations([]);
       setError("Your daily plan couldn't be loaded. Please try again.");
     } finally {
       setLoading(false);
@@ -283,6 +410,7 @@ export function TodayPageClient() {
       currentDate.current = localDate;
       setTodayDate(localDate);
       setNotice("");
+      setDismissedIds(new Set());
       void loadPlan(localDate);
     }
   }, [loadPlan]);
@@ -315,6 +443,36 @@ export function TodayPageClient() {
     );
     setNotice(`Task completed: ${title}.`);
   }
+
+  function handleAdded(recommendation: TaskRecommendation, planTaskId: string) {
+    const plannedTask: PlannedTask = {
+      planTaskId,
+      title: recommendation.title,
+      priority: recommendation.priority,
+      dueDate: recommendation.dueDate,
+      estimatedDuration: recommendation.estimatedDuration,
+      status: recommendation.status,
+    };
+
+    setPlan((currentPlan) =>
+      currentPlan
+        ? { ...currentPlan, tasks: [...currentPlan.tasks, plannedTask] }
+        : currentPlan,
+    );
+    setRecommendations((current) =>
+      current.filter((item) => item.taskId !== recommendation.taskId),
+    );
+    setNotice(`Added to today's plan: ${recommendation.title}.`);
+  }
+
+  function handleDismiss(recommendation: TaskRecommendation) {
+    setDismissedIds((current) => new Set(current).add(recommendation.taskId));
+    setNotice(`Recommendation dismissed: ${recommendation.title}.`);
+  }
+
+  const visibleRecommendations = recommendations.filter(
+    (recommendation) => !dismissedIds.has(recommendation.taskId),
+  );
 
   return (
     <section className="mx-auto max-w-4xl space-y-8 md:space-y-10">
@@ -440,6 +598,69 @@ export function TodayPageClient() {
         <p role="status" aria-live="polite" className="text-success text-sm">
           {notice}
         </p>
+      </section>
+
+      <section aria-labelledby="recommendations-heading" className="space-y-4">
+        <div className="space-y-1">
+          <h2
+            id="recommendations-heading"
+            className="text-lg font-semibold tracking-tight"
+          >
+            Recommended for today
+          </h2>
+          <p className="text-muted-foreground text-sm">
+            Suggestions follow clear rules; you decide what belongs in your
+            plan.
+          </p>
+        </div>
+        {loading ? (
+          <ul aria-busy="true" className="space-y-3">
+            {[0, 1].map((item) => (
+              <li key={item}>
+                <Card>
+                  <CardContent className="space-y-3 p-5">
+                    <Skeleton className="h-5 w-56 max-w-full" />
+                    <Skeleton className="h-4 w-72 max-w-full" />
+                    <Skeleton className="h-11 w-full sm:w-56" />
+                  </CardContent>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        ) : error ? (
+          <p className="text-muted-foreground text-sm">
+            Recommendations are unavailable until your plan loads.
+          </p>
+        ) : visibleRecommendations.length === 0 ? (
+          <Card>
+            <EmptyState
+              title={
+                recommendations.length === 0
+                  ? "No recommendations right now"
+                  : "All recommendations dismissed"
+              }
+              description={
+                recommendations.length === 0
+                  ? "There are no unplanned active tasks to recommend."
+                  : "Dismissed suggestions are hidden for this page view."
+              }
+              icon={<CalendarDays />}
+            />
+          </Card>
+        ) : (
+          <ul aria-label="Task recommendations" className="space-y-3">
+            {visibleRecommendations.map((recommendation) => (
+              <RecommendationRow
+                key={recommendation.taskId}
+                recommendation={recommendation}
+                planDate={todayDate ?? ""}
+                canAdd={plan !== null}
+                onAdded={handleAdded}
+                onDismiss={handleDismiss}
+              />
+            ))}
+          </ul>
+        )}
       </section>
     </section>
   );

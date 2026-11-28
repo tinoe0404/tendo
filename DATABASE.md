@@ -69,6 +69,32 @@ existing completion timestamp. The browser-local date is not persisted as a
 user preference; a different device or browser time zone can therefore show a
 different day's plan.
 
+## Planning recommendations
+
+The recommendation service is deterministic and reads only persisted,
+authenticated-user task rows that are active and not already linked to the
+requested day's plan. Completed and cancelled tasks are excluded; hard-deleted
+tasks have no row to select. Prior plan entries still marked `planned` or
+explicitly marked `carried_forward` (excluding skipped entries) identify
+unfinished work. A pure service scores and sorts candidates; recommendation
+generation does not write task records.
+
+Scores add 100 for overdue, 70 for due today, 30 for high priority, 20 for
+carried-forward, 10 for estimates up to 30 minutes, and 5 for estimates of
+31–60 minutes. Longer or missing estimates add no points. Every result includes
+plain-language reasons for its applicable signals; missing dates and estimates
+are explained without extra score. Ties sort by due date ascending (no date
+last), priority high-to-low, duration ascending (missing last), oldest creation
+time first, then task ID. The numeric score is not presented as a productivity
+metric.
+
+Dismissal is temporary for the current page view. Adding a recommendation
+creates only a `daily_plan_tasks` link on an existing plan; it never creates or
+duplicates a task or plan. The existing plan row is locked while choosing the
+next position, and the unique plan/task index prevents duplicate links. If no
+plan exists, adding is unavailable; plan creation and broader plan management
+remain out of scope.
+
 All foreign keys cascade on parent deletion. The join table includes an
 additional `user_id` so composite foreign keys can enforce that a plan and its
 task belong to the same user. Deleting a task permanently removes its
