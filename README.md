@@ -89,3 +89,12 @@ src/
 
 Authentication routes are functional. The dashboard is a protected placeholder;
 task-management behavior remains out of scope.
+
+## Design system
+
+Tendo uses a calm, minimalist visual language with warm neutral surfaces and a
+restrained green accent. Design tokens are centralized in
+[`src/app/globals.css`](./src/app/globals.css), and reusable shadcn/Base UI
+components live in [`src/components/ui/`](./src/components/ui/). See
+[`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md) for token guidance, accessibility
+expectations, component locations, and instructions for adding components.
