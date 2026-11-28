@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   createTaskForUser: vi.fn(),
   updateTaskForUser: vi.fn(),
   deleteTaskForUser: vi.fn(),
+  setTaskCompletionForUser: vi.fn(),
   logTaskFailure: vi.fn(),
 }));
 
@@ -16,13 +17,19 @@ vi.mock("@/db/queries/tasks", () => ({
   createTaskForUser: mocks.createTaskForUser,
   updateTaskForUser: mocks.updateTaskForUser,
   deleteTaskForUser: mocks.deleteTaskForUser,
+  setTaskCompletionForUser: mocks.setTaskCompletionForUser,
 }));
 
 vi.mock("@/tasks/log", () => ({
   logTaskFailure: mocks.logTaskFailure,
 }));
 
-import { createTaskAction, deleteTaskAction, updateTaskAction } from "./tasks";
+import {
+  createTaskAction,
+  deleteTaskAction,
+  setTaskCompletionAction,
+  updateTaskAction,
+} from "./tasks";
 
 const USER_A_ID = "550e8400-e29b-41d4-a716-446655440000";
 const USER_B_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -62,6 +69,7 @@ beforeEach(() => {
   mocks.createTaskForUser.mockResolvedValue(createdTask);
   mocks.updateTaskForUser.mockResolvedValue(true);
   mocks.deleteTaskForUser.mockResolvedValue(true);
+  mocks.setTaskCompletionForUser.mockResolvedValue(true);
 });
 
 describe("task creation server action", () => {
@@ -284,6 +292,84 @@ describe("task creation server action", () => {
     });
     expect(mocks.logTaskFailure).toHaveBeenCalledWith(
       "delete",
+      expect.any(Error),
+    );
+  });
+
+  it("completes a task using the authenticated user's ownership", async () => {
+    const result = await setTaskCompletionAction(createdTask.id, true);
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.setTaskCompletionForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      createdTask.id,
+      true,
+    );
+  });
+
+  it("reopens a task using the authenticated user's ownership", async () => {
+    const result = await setTaskCompletionAction(createdTask.id, false);
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.setTaskCompletionForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      createdTask.id,
+      false,
+    );
+  });
+
+  it("rejects unauthenticated status changes", async () => {
+    mocks.getCurrentSession.mockResolvedValue(null);
+
+    const result = await setTaskCompletionAction(createdTask.id, true);
+
+    expect(result).toEqual({
+      ok: false,
+      error: "Sign in to update task status.",
+    });
+    expect(mocks.setTaskCompletionForUser).not.toHaveBeenCalled();
+  });
+
+  it("does not change another user's task status", async () => {
+    mocks.setTaskCompletionForUser.mockResolvedValue(false);
+
+    const result = await setTaskCompletionAction(USER_B_TASK_ID, true);
+
+    expect(result).toEqual({
+      ok: false,
+      error: "This task is no longer available.",
+    });
+    expect(mocks.setTaskCompletionForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      USER_B_TASK_ID,
+      true,
+    );
+  });
+
+  it("rejects invalid completion input before database access", async () => {
+    const result = await setTaskCompletionAction("invalid-id", true);
+
+    expect(result).toEqual({
+      ok: false,
+      error: "This task is no longer available.",
+    });
+    expect(mocks.getCurrentSession).not.toHaveBeenCalled();
+    expect(mocks.setTaskCompletionForUser).not.toHaveBeenCalled();
+  });
+
+  it("returns a safe error if a status change fails", async () => {
+    mocks.setTaskCompletionForUser.mockRejectedValue(
+      new Error("private db detail"),
+    );
+
+    const result = await setTaskCompletionAction(createdTask.id, true);
+
+    expect(result).toEqual({
+      ok: false,
+      error: "We couldn't update that task. Please try again.",
+    });
+    expect(mocks.logTaskFailure).toHaveBeenCalledWith(
+      "completion",
       expect.any(Error),
     );
   });

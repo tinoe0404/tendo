@@ -1,18 +1,44 @@
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/auth/session";
 import { DashboardWelcome } from "@/components/dashboard/dashboard-welcome";
-import { DailyOverview } from "@/components/dashboard/daily-overview";
-import {
-  TodayTasksPreview,
-  UpcomingOverduePreview,
-} from "@/components/dashboard/task-previews";
+import { ActiveTaskPreview } from "@/components/dashboard/active-task-preview";
+import { TaskOverview } from "@/components/dashboard/task-overview";
+import { UpcomingOverduePreview } from "@/components/dashboard/task-previews";
 import { QuickAddTaskDialog } from "@/components/tasks/quick-add-task-dialog";
+import {
+  getTaskCountsForUser,
+  listActiveTasksForUser,
+} from "@/db/queries/tasks";
+import { logTaskFailure } from "@/tasks/log";
+
+type TaskCounts = Awaited<ReturnType<typeof getTaskCountsForUser>>;
+type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
 
 export default async function DashboardPage() {
   const session = await getCurrentSession();
 
   if (!session) {
     redirect("/login");
+  }
+
+  let counts: TaskCounts | null = null;
+  let activeTasks: ActiveTask[] | null = null;
+
+  const [countsResult, activeTasksResult] = await Promise.allSettled([
+    getTaskCountsForUser(session.user.id),
+    listActiveTasksForUser(session.user.id, 5),
+  ]);
+
+  if (countsResult.status === "fulfilled") {
+    counts = countsResult.value;
+  } else {
+    logTaskFailure("dashboard-counts", countsResult.reason);
+  }
+
+  if (activeTasksResult.status === "fulfilled") {
+    activeTasks = activeTasksResult.value;
+  } else {
+    logTaskFailure("dashboard-active-tasks", activeTasksResult.reason);
   }
 
   return (
@@ -22,10 +48,10 @@ export default async function DashboardPage() {
         <QuickAddTaskDialog className="w-full sm:w-auto" />
       </header>
 
-      <DailyOverview />
+      <TaskOverview counts={counts} />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,1fr)]">
-        <TodayTasksPreview tasks={null} />
+        <ActiveTaskPreview tasks={activeTasks} />
         <UpcomingOverduePreview />
       </div>
     </div>

@@ -58,6 +58,9 @@ introduce an explicit retention model in a separate reviewed migration.
 - `created_at` and `updated_at` default to the current time. There is no
   database trigger for `updated_at`; task edits set it in application code and
   leave `created_at` unchanged.
+- Task completion and reopening update `status`, `completed_at`, and
+  `updated_at` together. Repeated requests for the current state are no-ops,
+  preserving the original completion timestamp.
 - The database enforces case-insensitive unique emails. Future registration code
   should still normalize email addresses consistently.
 

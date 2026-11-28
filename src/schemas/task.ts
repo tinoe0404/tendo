@@ -62,5 +62,10 @@ export const updateTaskSchema = createTaskSchema.extend({
   taskId: taskIdSchema,
 });
 
+export const taskCompletionSchema = z.object({
+  taskId: taskIdSchema,
+  completed: z.boolean(),
+});
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;

@@ -5,8 +5,8 @@ Tendo is a personal task management application built around one principle:
 
 This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
-creation, editing, permanent deletion, and an active task inbox. Task
-completion and daily planning are not implemented yet.
+creation, editing, completion, reopening, permanent deletion, an active inbox,
+and completed-task history. Daily planning is not implemented yet.
 
 ## Technology stack
 
@@ -53,19 +53,19 @@ secrets in them.
 
 ## Development commands
 
-| Command                | Description                              |
-| ---------------------- | ---------------------------------------- |
-| `npm run dev`          | Start the development server             |
-| `npm run build`        | Create a production build                |
-| `npm start`            | Serve the production build               |
-| `npm run typecheck`    | Run TypeScript without emitting files    |
-| `npm run lint`         | Run ESLint                               |
-| `npm test`             | Run authentication and validation tests  |
-| `npm run format`       | Format project files with Prettier       |
-| `npm run format:check` | Check formatting without modifying files |
-| `npm run db:generate`  | Generate a migration from schema changes |
-| `npm run db:migrate`   | Apply pending migrations                 |
-| `npm run db:studio`    | Open Drizzle Studio                      |
+| Command                | Description                                |
+| ---------------------- | ------------------------------------------ |
+| `npm run dev`          | Start the development server               |
+| `npm run build`        | Create a production build                  |
+| `npm start`            | Serve the production build                 |
+| `npm run typecheck`    | Run TypeScript without emitting files      |
+| `npm run lint`         | Run ESLint                                 |
+| `npm test`             | Run authentication and task workflow tests |
+| `npm run format`       | Format project files with Prettier         |
+| `npm run format:check` | Check formatting without modifying files   |
+| `npm run db:generate`  | Generate a migration from schema changes   |
+| `npm run db:migrate`   | Apply pending migrations                   |
+| `npm run db:studio`    | Open Drizzle Studio                        |
 
 Add shadcn/ui components with:
 
@@ -81,8 +81,8 @@ src/
 ├── auth/            # Password, session, rate-limit, and auth service logic
 ├── components/
 │   ├── auth/        # Authentication forms and presentation
-│   ├── dashboard/   # Dashboard overview and explicit unavailable states
-│   ├── tasks/       # Task creation and active task list
+│   ├── dashboard/   # User-scoped task counts, progress, and active preview
+│   ├── tasks/       # Task creation, editing, lifecycle controls, and lists
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
@@ -90,10 +90,10 @@ src/
 └── types/           # Shared TypeScript types
 ```
 
-Authentication routes are functional. The dashboard is protected and presents
-the current product direction without fabricated task or productivity data.
-Tasks can be created, edited, and permanently deleted in the active task
-inbox. Completion and daily planning remain out of scope.
+Authentication routes are functional. The dashboard is protected and uses user-scoped task queries for active and
+completed counts, overall completion progress, and a short active-task
+preview. Daily-plan metrics are not reported until daily planning exists.
+Tasks can be created, edited, completed, reopened, and permanently deleted.
 
 ## Authenticated application
 
@@ -103,15 +103,14 @@ logout action, and provides desktop sidebar navigation plus a mobile bottom
 navigation bar.
 
 The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
-`/completed`. `/tasks` provides task creation and an active task inbox; Today,
-Upcoming, and Completed remain placeholders for later planning features.
+`/completed`. `/tasks` provides task creation and the active task inbox;
+`/completed` preserves completed tasks and allows reopening them. Today and
+Upcoming remain placeholders for later planning features.
 Password settings remain available at `/settings/password`.
 
-The dashboard currently uses the authenticated session for the welcome name
-and displays explicit unavailable states for daily-plan counts, progress, and
-planned-task previews. The quick-add dialog persists tasks through a session-validated Server Action;
-task edits and deletions use the same user-scoped server-side access pattern.
-Data not yet backed by planning features is not shown as a real statistic.
+Task counts and previews are fetched server-side for the authenticated user.
+Completion updates the original task's status and timestamps; completed tasks
+are excluded from active work and remain available in `/completed`.
 
 ## Design system
 

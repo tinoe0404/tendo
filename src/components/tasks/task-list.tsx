@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TaskCompletionControl } from "./task-completion-control";
 import { TaskActions } from "./task-actions";
 import type { listActiveTasksForUser } from "@/db/queries/tasks";
 
@@ -19,9 +20,11 @@ function formatDueDate(dueDate: string) {
 function TaskRow({
   task,
   onDeleted,
+  onChanged,
 }: {
   task: ActiveTask;
   onDeleted: (title: string) => void;
+  onChanged: (title: string, completed: boolean) => void;
 }) {
   return (
     <li>
@@ -56,6 +59,12 @@ function TaskRow({
             <Badge variant="outline">
               {task.status === "in_progress" ? "In progress" : "Open"}
             </Badge>
+            <TaskCompletionControl
+              taskId={task.id}
+              title={task.title}
+              completed={false}
+              onChanged={onChanged}
+            />
             <TaskActions task={task} onDeleted={onDeleted} />
           </div>
         </CardContent>
@@ -79,7 +88,11 @@ export function TaskList({
         <Card>
           <EmptyState title="Tasks couldn't be loaded" description={error} />
         </Card>
-        <p role="status" aria-live="polite" className="sr-only">
+        <p
+          role="status"
+          aria-live="polite"
+          className="text-success mt-4 text-sm"
+        >
           {notice}
         </p>
       </>
@@ -95,7 +108,11 @@ export function TaskList({
             description="Tasks you create will be collected here. Add one to get started."
           />
         </Card>
-        <p role="status" aria-live="polite" className="sr-only">
+        <p
+          role="status"
+          aria-live="polite"
+          className="text-success mt-4 text-sm"
+        >
           {notice}
         </p>
       </>
@@ -110,10 +127,17 @@ export function TaskList({
             key={task.id}
             task={task}
             onDeleted={(title) => setNotice(`Task deleted: ${title}.`)}
+            onChanged={(title, completed) =>
+              setNotice(
+                completed
+                  ? `Task completed: ${title}.`
+                  : `Task reopened: ${title}.`,
+              )
+            }
           />
         ))}
       </ul>
-      <p role="status" aria-live="polite" className="sr-only">
+      <p role="status" aria-live="polite" className="text-success mt-4 text-sm">
         {notice}
       </p>
     </>

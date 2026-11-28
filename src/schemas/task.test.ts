@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTaskSchema } from "./task";
+import { createTaskSchema, taskCompletionSchema } from "./task";
 
 describe("task creation schema", () => {
   it("accepts a title-only task and normalizes its title", () => {
@@ -65,6 +65,21 @@ describe("task creation schema", () => {
       createTaskSchema.safeParse({
         title: "Prepare notes",
         dueDate: "2026-02-30",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates the task completion state-change input", () => {
+    expect(
+      taskCompletionSchema.safeParse({
+        taskId: "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+        completed: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      taskCompletionSchema.safeParse({
+        taskId: "not-a-uuid",
+        completed: "true",
       }).success,
     ).toBe(false);
   });

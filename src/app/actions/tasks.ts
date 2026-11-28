@@ -2,6 +2,7 @@
 
 import {
   createTaskSchema,
+  taskCompletionSchema,
   taskIdSchema,
   updateTaskSchema,
 } from "@/schemas/task";
@@ -9,6 +10,7 @@ import { getCurrentSession } from "@/auth/session";
 import {
   createTaskForUser,
   deleteTaskForUser,
+  setTaskCompletionForUser,
   updateTaskForUser,
 } from "@/db/queries/tasks";
 import { logTaskFailure } from "@/tasks/log";
@@ -137,6 +139,43 @@ export async function deleteTaskAction(
     return {
       ok: false,
       error: "We couldn't delete that task. Please try again.",
+    };
+  }
+}
+
+export async function setTaskCompletionAction(
+  taskId: string,
+  completed: boolean,
+): Promise<TaskMutationResult> {
+  const parsed = taskCompletionSchema.safeParse({ taskId, completed });
+
+  if (!parsed.success) {
+    return { ok: false, error: "This task is no longer available." };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to update task status." };
+    }
+
+    const updated = await setTaskCompletionForUser(
+      session.user.id,
+      parsed.data.taskId,
+      parsed.data.completed,
+    );
+
+    if (!updated) {
+      return { ok: false, error: "This task is no longer available." };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("completion", error);
+    return {
+      ok: false,
+      error: "We couldn't update that task. Please try again.",
     };
   }
 }
