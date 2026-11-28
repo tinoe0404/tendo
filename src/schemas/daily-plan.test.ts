@@ -6,6 +6,7 @@ import {
   dailyPlanDateSchema,
   removeDailyPlanTaskSchema,
   reorderDailyPlanTasksSchema,
+  updateDailyPlanAvailabilitySchema,
 } from "./daily-plan";
 
 describe("daily plan schemas", () => {
@@ -72,5 +73,25 @@ describe("daily plan schemas", () => {
     expect(
       confirmDailyPlanSchema.safeParse({ planDate: "2026-11-28" }).success,
     ).toBe(true);
+  });
+
+  it("accepts only positive whole-minute capacity up to one day", () => {
+    for (const availableMinutes of [1, 240, 1440]) {
+      expect(
+        updateDailyPlanAvailabilitySchema.safeParse({
+          planDate: "2026-11-28",
+          availableMinutes,
+        }).success,
+      ).toBe(true);
+    }
+
+    for (const availableMinutes of [0, -1, 1441, 30.5]) {
+      expect(
+        updateDailyPlanAvailabilitySchema.safeParse({
+          planDate: "2026-11-28",
+          availableMinutes,
+        }).success,
+      ).toBe(false);
+    }
   });
 });

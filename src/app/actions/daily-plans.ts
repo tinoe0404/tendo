@@ -10,6 +10,7 @@ import {
   listAvailableDailyPlanTasksForUser,
   removeDailyPlanTaskForUser,
   reorderDailyPlanTasksForUser,
+  updateDailyPlanAvailabilityForUser,
 } from "@/db/queries/daily-plans";
 import { listRecommendationCandidatesForUser } from "@/db/queries/recommendations";
 import {
@@ -19,15 +20,22 @@ import {
   dailyPlanDateSchema,
   removeDailyPlanTaskSchema,
   reorderDailyPlanTasksSchema,
+  updateDailyPlanAvailabilitySchema,
 } from "@/schemas/daily-plan";
 import { logTaskFailure } from "@/tasks/log";
 import { recommendTasks } from "@/planning/recommendations";
+import {
+  applyWorkloadToRecommendations,
+  type CapacityAware,
+} from "@/planning/workload";
+import type { TaskRecommendation } from "@/planning/recommendations";
 
 type TodayPlanResult =
   | {
       ok: true;
       plan: Awaited<ReturnType<typeof getDailyPlanForUser>>;
-      recommendations: ReturnType<typeof recommendTasks>;
+      recommendations: CapacityAware<TaskRecommendation>[];
+      excludedRecommendationCount: number;
       availableTasks: Awaited<
         ReturnType<typeof listAvailableDailyPlanTasksForUser>
       >;
@@ -60,11 +68,17 @@ export async function getTodayPlanAction(
       listRecommendationCandidatesForUser(session.user.id, parsedDate.data),
       listAvailableDailyPlanTasksForUser(session.user.id, parsedDate.data),
     ]);
+    const workloadRecommendations = applyWorkloadToRecommendations(
+      recommendTasks(candidates, parsedDate.data),
+      plan?.availableMinutes ?? 0,
+      plan?.tasks ?? [],
+    );
 
     return {
       ok: true,
       plan,
-      recommendations: recommendTasks(candidates, parsedDate.data),
+      recommendations: workloadRecommendations.recommendations,
+      excludedRecommendationCount: workloadRecommendations.excludedForCapacity,
       availableTasks,
     };
   } catch (error) {
@@ -157,6 +171,51 @@ async function addTaskToTodayPlanAction(
     return {
       ok: false,
       error: "This task couldn't be added to today's plan. Please try again.",
+    };
+  }
+}
+
+export async function updateTodayPlanAvailabilityAction(input: {
+  planDate: string;
+  availableMinutes: number;
+}): Promise<DailyPlanMutationResult> {
+  const parsed = updateDailyPlanAvailabilitySchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error:
+        parsed.error.issues[0]?.message ??
+        "Enter a valid available time in minutes.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to update daily availability." };
+    }
+
+    const updated = await updateDailyPlanAvailabilityForUser(
+      session.user.id,
+      parsed.data.planDate,
+      parsed.data.availableMinutes,
+    );
+
+    if (!updated) {
+      return {
+        ok: false,
+        error: "Available time couldn't be saved. Please try again.",
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("today-plan-availability", error);
+    return {
+      ok: false,
+      error: "Available time couldn't be saved. Please try again.",
     };
   }
 }

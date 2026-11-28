@@ -25,17 +25,26 @@ import {
   getTodayPlanAction,
   removeTodayPlanTaskAction,
   reorderTodayPlanTasksAction,
+  updateTodayPlanAvailabilityAction,
 } from "@/app/actions/daily-plans";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import type {
   getDailyPlanForUser,
   listAvailableDailyPlanTasksForUser,
 } from "@/db/queries/daily-plans";
 import type { TaskRecommendation } from "@/planning/recommendations";
+import {
+  calculateEstimatedDurationTotals,
+  calculateWorkload,
+  isValidEstimatedDuration,
+  type CapacityAware,
+} from "@/planning/workload";
+import { MAX_DAILY_AVAILABLE_MINUTES } from "@/schemas/daily-plan";
 import {
   formatLocalDateString,
   getDueDateCategory,
@@ -51,17 +60,28 @@ type AvailableTask = Awaited<
 function AddTaskFromInbox({
   planDate,
   availableTasks,
+  workload,
   disabled,
   onAdded,
 }: {
   planDate: string;
   availableTasks: AvailableTask[];
+  workload: ReturnType<typeof calculateWorkload> | null;
   disabled: boolean;
   onAdded: (task: AvailableTask, planTaskId: string) => void;
 }) {
   const [selectedTaskId, setSelectedTaskId] = useState("");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
+  const selectedTask = availableTasks.find(
+    (item) => item.id === selectedTaskId,
+  );
+  const duration = selectedTask?.estimatedDuration ?? null;
+  const exceedsKnownCapacity =
+    workload?.capacityConfigured &&
+    isValidEstimatedDuration(duration) &&
+    workload.remainingMinutes !== null &&
+    duration > workload.remainingMinutes;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,7 +143,7 @@ function AddTaskFromInbox({
               {task.dueDate ? ` · due ${task.dueDate}` : ""}
               {task.estimatedDuration !== null
                 ? ` · ${task.estimatedDuration} min`
-                : ""}
+                : " · estimate needed"}
             </option>
           ))}
         </select>
@@ -146,6 +166,21 @@ function AddTaskFromInbox({
           {error}
         </p>
       )}
+      {selectedTask && (
+        <p role="status" className="text-muted-foreground text-xs">
+          {!isValidEstimatedDuration(duration)
+            ? "This task has no valid time estimate; plan fit will remain uncertain."
+            : exceedsKnownCapacity
+              ? `This task exceeds the ${workload?.remainingMinutes} known minutes remaining. You can still add it.`
+              : workload && !workload.capacityConfigured
+                ? "Set available time to assess whether this task fits."
+                : workload &&
+                    (workload.unknownDurationCount > 0 ||
+                      workload.invalidDurationCount > 0)
+                  ? "Other planned tasks need estimates, so remaining capacity is uncertain."
+                  : ""}
+        </p>
+      )}
     </form>
   );
 }
@@ -157,7 +192,7 @@ function RecommendationRow({
   onAdded,
   onDismiss,
 }: {
-  recommendation: TaskRecommendation;
+  recommendation: CapacityAware<TaskRecommendation>;
   planDate: string;
   canAdd: boolean;
   onAdded: (recommendation: TaskRecommendation, planTaskId: string) => void;
@@ -220,6 +255,24 @@ function RecommendationRow({
                     {recommendation.estimatedDuration} min
                   </span>
                 )}
+                {recommendation.estimatedDuration === null && (
+                  <Badge variant="outline">Estimate needed</Badge>
+                )}
+                <Badge
+                  variant={
+                    recommendation.capacityFit === "fits"
+                      ? "success"
+                      : recommendation.capacityFit === "uncertain"
+                        ? "warning"
+                        : "secondary"
+                  }
+                >
+                  {recommendation.capacityFit === "fits"
+                    ? "Fits estimated time"
+                    : recommendation.capacityFit === "uncertain"
+                      ? "Fit uncertain"
+                      : "Capacity not set"}
+                </Badge>
               </div>
             </div>
             <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
@@ -370,6 +423,9 @@ function PlannedTaskRow({
                 <span className="text-muted-foreground text-xs">
                   {task.estimatedDuration} min
                 </span>
+              )}
+              {task.estimatedDuration === null && (
+                <Badge variant="outline">Estimate needed</Badge>
               )}
             </div>
             {error && (
@@ -534,12 +590,235 @@ function Overview({
   );
 }
 
+function AvailableTimeForm({
+  planDate,
+  availableMinutes,
+  onSaved,
+}: {
+  planDate: string;
+  availableMinutes: number;
+  onSaved: () => Promise<void>;
+}) {
+  const [value, setValue] = useState(
+    availableMinutes > 0 ? String(availableMinutes) : "",
+  );
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string>();
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(undefined);
+    startTransition(async () => {
+      try {
+        const result = await updateTodayPlanAvailabilityAction({
+          planDate,
+          availableMinutes: Number(value),
+        });
+
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+
+        await onSaved();
+      } catch {
+        setError("Available time couldn't be saved. Please try again.");
+      }
+    });
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-2 sm:flex-row sm:items-end"
+      onSubmit={handleSubmit}
+    >
+      <div className="min-w-0 flex-1 space-y-2">
+        <label
+          htmlFor="today-available-minutes"
+          className="text-sm font-medium"
+        >
+          Available time (minutes)
+        </label>
+        <Input
+          id="today-available-minutes"
+          type="number"
+          min={1}
+          max={MAX_DAILY_AVAILABLE_MINUTES}
+          step={1}
+          required
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          aria-describedby="today-available-minutes-hint"
+          disabled={pending}
+        />
+        <p
+          id="today-available-minutes-hint"
+          className="text-muted-foreground text-xs"
+        >
+          Enter 1–{MAX_DAILY_AVAILABLE_MINUTES} minutes for today.
+        </p>
+      </div>
+      <Button
+        type="submit"
+        variant="outline"
+        className="min-h-11"
+        disabled={
+          pending ||
+          value === String(availableMinutes) ||
+          Number(value) < 1 ||
+          Number(value) > MAX_DAILY_AVAILABLE_MINUTES ||
+          !Number.isInteger(Number(value))
+        }
+      >
+        {pending ? "Saving..." : "Save available time"}
+      </Button>
+      {error && (
+        <p role="alert" className="text-destructive text-sm sm:basis-full">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function WorkloadCard({
+  plan,
+  planDate,
+  onSaved,
+}: {
+  plan: TodayPlan;
+  planDate: string;
+  onSaved: () => Promise<void>;
+}) {
+  const workload = calculateWorkload(plan.availableMinutes, plan.tasks);
+  const unknownCount =
+    workload.unknownDurationCount + workload.invalidDurationCount;
+  const progress = workload.capacityConfigured
+    ? Math.min(
+        100,
+        Math.round(
+          (workload.estimatedMinutes / (workload.availableMinutes ?? 1)) * 100,
+        ),
+      )
+    : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Daily time capacity</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <AvailableTimeForm
+          key={plan.availableMinutes}
+          planDate={planDate}
+          availableMinutes={plan.availableMinutes}
+          onSaved={onSaved}
+        />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-md border p-3">
+            <p className="text-muted-foreground text-xs">Available</p>
+            <p className="mt-1 font-semibold">
+              {workload.capacityConfigured
+                ? `${workload.availableMinutes} min`
+                : "Not set"}
+            </p>
+          </div>
+          <div className="rounded-md border p-3">
+            <p className="text-muted-foreground text-xs">Estimated planned</p>
+            <p className="mt-1 font-semibold">
+              {workload.estimatedMinutes} min
+            </p>
+          </div>
+          <div className="rounded-md border p-3">
+            <p className="text-muted-foreground text-xs">
+              {unknownCount > 0 ? "Known time remaining" : "Time remaining"}
+            </p>
+            <p className="mt-1 font-semibold">
+              {workload.remainingMinutes === null
+                ? "—"
+                : `${workload.remainingMinutes} min`}
+            </p>
+          </div>
+          <div className="rounded-md border p-3">
+            <p className="text-muted-foreground text-xs">Estimates needed</p>
+            <p className="mt-1 font-semibold">
+              {unknownCount} {unknownCount === 1 ? "task" : "tasks"}
+            </p>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div
+            role={workload.capacityConfigured ? "progressbar" : undefined}
+            aria-label={
+              workload.capacityConfigured
+                ? "Estimated planned time against available time"
+                : undefined
+            }
+            aria-valuemin={workload.capacityConfigured ? 0 : undefined}
+            aria-valuemax={workload.capacityConfigured ? 100 : undefined}
+            aria-valuenow={workload.capacityConfigured ? progress : undefined}
+            aria-valuetext={
+              workload.capacityConfigured
+                ? `${workload.estimatedMinutes} of ${workload.availableMinutes} estimated minutes allocated`
+                : undefined
+            }
+            className="bg-muted h-2 w-full overflow-hidden rounded-full"
+          >
+            <div
+              aria-hidden="true"
+              className={
+                workload.status === "over_capacity"
+                  ? "bg-destructive h-full rounded-full transition-[width] motion-reduce:transition-none"
+                  : "bg-primary h-full rounded-full transition-[width] motion-reduce:transition-none"
+              }
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p
+            role={
+              workload.status === "over_capacity" || unknownCount > 0
+                ? "status"
+                : undefined
+            }
+            className={
+              workload.status === "over_capacity"
+                ? "text-destructive text-sm"
+                : "text-muted-foreground text-sm"
+            }
+          >
+            {workload.status === "unconfigured"
+              ? "Set available time to check how well your plan fits."
+              : workload.status === "over_capacity"
+                ? `Your plan exceeds available time by ${workload.overCapacityMinutes} minutes based on estimates.${unknownCount > 0 ? ` ${unknownCount} task${unknownCount === 1 ? " also needs" : "s also need"} an estimate.` : ""}`
+                : unknownCount > 0
+                  ? `${unknownCount} planned ${unknownCount === 1 ? "task needs" : "tasks need"} a valid time estimate; the plan's fit cannot be confirmed.`
+                  : "All planned task estimates fit within your available time."}
+          </p>
+          {unknownCount > 0 && (
+            <p className="text-muted-foreground text-sm">
+              <Link
+                href="/tasks"
+                className="text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Open My Tasks
+              </Link>{" "}
+              to add or edit task estimates.
+            </p>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function TodayPageClient() {
   const [todayDate, setTodayDate] = useState<string>();
   const [plan, setPlan] = useState<TodayPlan | null>(null);
-  const [recommendations, setRecommendations] = useState<TaskRecommendation[]>(
-    [],
-  );
+  const [recommendations, setRecommendations] = useState<
+    CapacityAware<TaskRecommendation>[]
+  >([]);
+  const [excludedRecommendationCount, setExcludedRecommendationCount] =
+    useState(0);
   const [availableTasks, setAvailableTasks] = useState<AvailableTask[]>([]);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(
     () => new Set(),
@@ -561,16 +840,19 @@ export function TodayPageClient() {
       if (!result.ok) {
         setPlan(null);
         setRecommendations([]);
+        setExcludedRecommendationCount(0);
         setAvailableTasks([]);
         setError(result.error);
       } else {
         setPlan(result.plan);
         setRecommendations(result.recommendations);
+        setExcludedRecommendationCount(result.excludedRecommendationCount);
         setAvailableTasks(result.availableTasks);
       }
     } catch {
       setPlan(null);
       setRecommendations([]);
+      setExcludedRecommendationCount(0);
       setAvailableTasks([]);
       setError("Your daily plan couldn't be loaded. Please try again.");
     } finally {
@@ -602,6 +884,9 @@ export function TodayPageClient() {
   }, [checkLocalDate]);
 
   const plannedCount = plan?.tasks.length ?? 0;
+  const workload = plan
+    ? calculateWorkload(plan.availableMinutes, plan.tasks)
+    : null;
 
   function handleCompleted(planTaskId: string, title: string) {
     setPlan((currentPlan) =>
@@ -642,6 +927,9 @@ export function TodayPageClient() {
       current.filter((item) => item.taskId !== recommendation.taskId),
     );
     setNotice(`Added to today's plan: ${recommendation.title}.`);
+    if (todayDate) {
+      void loadPlan(todayDate);
+    }
   }
 
   function handleInboxTaskAdded(task: AvailableTask, planTaskId: string) {
@@ -667,6 +955,9 @@ export function TodayPageClient() {
       current.filter((recommendation) => recommendation.taskId !== task.id),
     );
     setNotice(`Added to today's plan: ${task.title}.`);
+    if (todayDate) {
+      void loadPlan(todayDate);
+    }
   }
 
   function handleCreatePlan() {
@@ -778,6 +1069,15 @@ export function TodayPageClient() {
     });
   }
 
+  async function handleAvailabilitySaved() {
+    if (!todayDate) {
+      return;
+    }
+
+    await loadPlan(todayDate);
+    setNotice("Available time saved.");
+  }
+
   function handleConfirmPlan() {
     if (!todayDate) {
       return;
@@ -815,6 +1115,9 @@ export function TodayPageClient() {
   const visibleRecommendations = recommendations.filter(
     (recommendation) => !dismissedIds.has(recommendation.taskId),
   );
+  const recommendationDurations = calculateEstimatedDurationTotals(
+    visibleRecommendations,
+  );
 
   return (
     <section className="mx-auto max-w-4xl space-y-8 md:space-y-10">
@@ -833,57 +1136,85 @@ export function TodayPageClient() {
       <Overview plan={plan} unavailable={loading || Boolean(error)} />
 
       {plan && !loading && !error && (
-        <Card>
-          <CardContent className="space-y-4 p-4 sm:p-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Daily plan status</h2>
-                <p className="text-muted-foreground text-sm">
-                  {plan.confirmedAt
-                    ? "Confirmed. Changes are saved immediately and keep the plan."
-                    : "Review your selected tasks, then confirm when ready."}
+        <div className="space-y-4">
+          <WorkloadCard
+            plan={plan}
+            planDate={todayDate ?? ""}
+            onSaved={handleAvailabilitySaved}
+          />
+          <Card>
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <h2 className="font-semibold">Daily plan status</h2>
+                  <p className="text-muted-foreground text-sm">
+                    {plan.confirmedAt
+                      ? "Confirmed. Changes are saved immediately and keep the plan."
+                      : "Review your selected tasks, then confirm when ready."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={plan.confirmedAt ? "success" : "secondary"}>
+                    {plan.confirmedAt ? "Confirmed" : "Not confirmed"}
+                  </Badge>
+                  <Button
+                    type="button"
+                    className="min-h-11"
+                    disabled={actionsPending || plan.tasks.length === 0}
+                    onClick={handleConfirmPlan}
+                  >
+                    {actionsPending
+                      ? "Saving..."
+                      : plan.confirmedAt
+                        ? "Update confirmed plan"
+                        : "Confirm plan"}
+                  </Button>
+                </div>
+              </div>
+              {plan.confirmedAt && (
+                <p className="text-muted-foreground text-xs">
+                  Confirmed{" "}
+                  <time dateTime={plan.confirmedAt.toISOString()}>
+                    {new Intl.DateTimeFormat(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(plan.confirmedAt)}
+                  </time>
                 </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={plan.confirmedAt ? "success" : "secondary"}>
-                  {plan.confirmedAt ? "Confirmed" : "Not confirmed"}
-                </Badge>
-                <Button
-                  type="button"
-                  className="min-h-11"
-                  disabled={actionsPending || plan.tasks.length === 0}
-                  onClick={handleConfirmPlan}
-                >
-                  {actionsPending
-                    ? "Saving..."
-                    : plan.confirmedAt
-                      ? "Update confirmed plan"
-                      : "Confirm plan"}
-                </Button>
-              </div>
-            </div>
-            {plan.confirmedAt && (
-              <p className="text-muted-foreground text-xs">
-                Confirmed{" "}
-                <time dateTime={plan.confirmedAt.toISOString()}>
-                  {new Intl.DateTimeFormat(undefined, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  }).format(plan.confirmedAt)}
-                </time>
-              </p>
-            )}
-            <AddTaskFromInbox
-              planDate={todayDate ?? ""}
-              availableTasks={availableTasks}
-              disabled={actionsPending || !todayDate}
-              onAdded={handleInboxTaskAdded}
+              )}
+              <AddTaskFromInbox
+                planDate={todayDate ?? ""}
+                availableTasks={availableTasks}
+                workload={workload}
+                disabled={actionsPending || !todayDate}
+                onAdded={handleInboxTaskAdded}
+              />
+              {mutationError && (
+                <p role="alert" className="text-destructive text-sm">
+                  {mutationError}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {!plan && !loading && !error && todayDate && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Daily time capacity</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground mb-4 text-sm">
+              Set how much time you have today. This creates an empty plan that
+              you can fill when ready.
+            </p>
+            <AvailableTimeForm
+              key={`${todayDate}-unconfigured-capacity`}
+              planDate={todayDate}
+              availableMinutes={0}
+              onSaved={handleAvailabilitySaved}
             />
-            {mutationError && (
-              <p role="alert" className="text-destructive text-sm">
-                {mutationError}
-              </p>
-            )}
           </CardContent>
         </Card>
       )}
@@ -904,12 +1235,6 @@ export function TodayPageClient() {
               </p>
             )}
           </div>
-          {plan && (
-            <p className="text-muted-foreground text-sm">
-              {plan.availableMinutes} available{" "}
-              {plan.availableMinutes === 1 ? "minute" : "minutes"}
-            </p>
-          )}
         </div>
 
         {loading ? (
@@ -1031,6 +1356,22 @@ export function TodayPageClient() {
             Suggestions follow clear rules; you decide what belongs in your
             plan.
           </p>
+          {visibleRecommendations.length > 0 && (
+            <p className="text-muted-foreground text-sm">
+              Known estimated time across these suggestions:{" "}
+              {recommendationDurations.estimatedMinutes} minutes.
+              {recommendationDurations.unknownDurationCount > 0 &&
+                ` ${recommendationDurations.unknownDurationCount} ${recommendationDurations.unknownDurationCount === 1 ? "task has" : "tasks have"} no estimate, so the total is incomplete.`}
+            </p>
+          )}
+          {excludedRecommendationCount > 0 && (
+            <p className="text-muted-foreground text-sm">
+              {excludedRecommendationCount}{" "}
+              {excludedRecommendationCount === 1 ? "task was" : "tasks were"}{" "}
+              left out because their estimates exceed the known remaining
+              capacity. You can still add them manually from My Tasks.
+            </p>
+          )}
         </div>
         {loading ? (
           <ul aria-busy="true" className="space-y-3">
@@ -1055,12 +1396,16 @@ export function TodayPageClient() {
             <EmptyState
               title={
                 recommendations.length === 0
-                  ? "No recommendations right now"
+                  ? excludedRecommendationCount > 0
+                    ? "No tasks fit the known remaining time"
+                    : "No recommendations right now"
                   : "All recommendations dismissed"
               }
               description={
                 recommendations.length === 0
-                  ? "There are no unplanned active tasks to recommend."
+                  ? excludedRecommendationCount > 0
+                    ? "Some active tasks were left out because their estimates exceed remaining capacity. You can still add them manually from My Tasks."
+                    : "There are no unplanned active tasks to recommend."
                   : "Dismissed suggestions are hidden for this page view."
               }
               icon={<CalendarDays />}

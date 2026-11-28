@@ -246,4 +246,16 @@ describe("rule-based planning recommendations", () => {
       "Consider whether this longer task fits today's schedule.",
     );
   });
+
+  it("does not score or expose invalid task duration estimates", () => {
+    const [result] = recommendTasks([task({ estimatedDuration: 0 })], today);
+
+    expect(result?.estimatedDuration).toBeNull();
+    expect(result?.reasons).toContain(
+      "The saved time estimate is invalid and should be updated.",
+    );
+    expect(result?.reasons).not.toContain(
+      "A short task that may fit easily into today.",
+    );
+  });
 });

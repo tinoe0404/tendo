@@ -1,3 +1,5 @@
+import { isValidEstimatedDuration } from "./workload";
+
 export type RecommendationCandidate = {
   id: string;
   title: string;
@@ -31,7 +33,7 @@ function getPriorityScore(priority: RecommendationCandidate["priority"]) {
 }
 
 function getDurationScore(estimatedDuration: number | null) {
-  if (estimatedDuration === null) {
+  if (!isValidEstimatedDuration(estimatedDuration)) {
     return 0;
   }
 
@@ -49,6 +51,9 @@ function getDurationScore(estimatedDuration: number | null) {
 function getRecommendation(candidate: RecommendationCandidate, today: string) {
   let score = getPriorityScore(candidate.priority);
   const reasons: string[] = [];
+  const hasValidDuration = isValidEstimatedDuration(
+    candidate.estimatedDuration,
+  );
 
   if (candidate.dueDate && candidate.dueDate < today) {
     score += 100;
@@ -72,6 +77,8 @@ function getRecommendation(candidate: RecommendationCandidate, today: string) {
   score += getDurationScore(candidate.estimatedDuration);
   if (candidate.estimatedDuration === null) {
     reasons.push("No time estimate is available.");
+  } else if (!hasValidDuration) {
+    reasons.push("The saved time estimate is invalid and should be updated.");
   } else if (candidate.estimatedDuration <= 30) {
     reasons.push("A short task that may fit easily into today.");
   } else if (candidate.estimatedDuration <= 60) {
@@ -85,7 +92,7 @@ function getRecommendation(candidate: RecommendationCandidate, today: string) {
     title: candidate.title,
     priority: candidate.priority,
     dueDate: candidate.dueDate,
-    estimatedDuration: candidate.estimatedDuration,
+    estimatedDuration: hasValidDuration ? candidate.estimatedDuration : null,
     status: candidate.status,
     score,
     reasons,

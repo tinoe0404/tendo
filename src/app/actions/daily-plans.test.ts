@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   removeDailyPlanTaskForUser: vi.fn(),
   reorderDailyPlanTasksForUser: vi.fn(),
   confirmDailyPlanForUser: vi.fn(),
+  updateDailyPlanAvailabilityForUser: vi.fn(),
   logTaskFailure: vi.fn(),
 }));
 
@@ -27,6 +28,7 @@ vi.mock("@/db/queries/daily-plans", () => ({
   removeDailyPlanTaskForUser: mocks.removeDailyPlanTaskForUser,
   reorderDailyPlanTasksForUser: mocks.reorderDailyPlanTasksForUser,
   confirmDailyPlanForUser: mocks.confirmDailyPlanForUser,
+  updateDailyPlanAvailabilityForUser: mocks.updateDailyPlanAvailabilityForUser,
   completeDailyPlanTaskForUser: mocks.completeDailyPlanTaskForUser,
 }));
 
@@ -52,6 +54,7 @@ import {
   getTodayPlanAction,
   removeTodayPlanTaskAction,
   reorderTodayPlanTasksAction,
+  updateTodayPlanAvailabilityAction,
 } from "./daily-plans";
 
 const USER_A_ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -78,6 +81,7 @@ beforeEach(() => {
   mocks.removeDailyPlanTaskForUser.mockResolvedValue(true);
   mocks.reorderDailyPlanTasksForUser.mockResolvedValue(true);
   mocks.confirmDailyPlanForUser.mockResolvedValue(true);
+  mocks.updateDailyPlanAvailabilityForUser.mockResolvedValue(true);
 });
 
 describe("Today plan server actions", () => {
@@ -88,6 +92,7 @@ describe("Today plan server actions", () => {
       ok: true,
       plan: null,
       recommendations: [],
+      excludedRecommendationCount: 0,
       availableTasks: [],
     });
     expect(mocks.getDailyPlanForUser).toHaveBeenCalledWith(USER_A_ID, planDate);
@@ -100,6 +105,31 @@ describe("Today plan server actions", () => {
       USER_A_ID,
       planDate,
     );
+  });
+
+  it("uses persisted plan capacity and estimates to limit recommendations", async () => {
+    mocks.getDailyPlanForUser.mockResolvedValue({
+      id: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      availableMinutes: 50,
+      confirmedAt: null,
+      tasks: [{ estimatedDuration: 20 }],
+    });
+    mocks.recommendTasks.mockReturnValue([
+      { taskId: "too-long", estimatedDuration: 40, reasons: [] },
+      { taskId: "fits", estimatedDuration: 20, reasons: [] },
+      { taskId: "unknown", estimatedDuration: null, reasons: [] },
+    ]);
+
+    const result = await getTodayPlanAction(planDate);
+
+    expect(result).toMatchObject({
+      ok: true,
+      excludedRecommendationCount: 1,
+      recommendations: [
+        { taskId: "fits", capacityFit: "fits" },
+        { taskId: "unknown", capacityFit: "uncertain" },
+      ],
+    });
   });
 
   it("rejects invalid plan dates before accessing session data", async () => {
@@ -135,6 +165,49 @@ describe("Today plan server actions", () => {
       error: "Sign in to create a daily plan.",
     });
     expect(mocks.createDailyPlanForUser).not.toHaveBeenCalled();
+  });
+
+  it("saves available minutes for the authenticated user's plan", async () => {
+    const result = await updateTodayPlanAvailabilityAction({
+      planDate,
+      availableMinutes: 240,
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.updateDailyPlanAvailabilityForUser).toHaveBeenCalledWith(
+      USER_A_ID,
+      planDate,
+      240,
+    );
+  });
+
+  it("rejects invalid availability before database access", async () => {
+    const result = await updateTodayPlanAvailabilityAction({
+      planDate,
+      availableMinutes: 0,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: "Enter at least one available minute.",
+    });
+    expect(mocks.getCurrentSession).not.toHaveBeenCalled();
+    expect(mocks.updateDailyPlanAvailabilityForUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects unauthenticated availability updates", async () => {
+    mocks.getCurrentSession.mockResolvedValue(null);
+
+    const result = await updateTodayPlanAvailabilityAction({
+      planDate,
+      availableMinutes: 240,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: "Sign in to update daily availability.",
+    });
+    expect(mocks.updateDailyPlanAvailabilityForUser).not.toHaveBeenCalled();
   });
 
   it("rejects unauthenticated plan reads", async () => {

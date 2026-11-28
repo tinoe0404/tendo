@@ -88,7 +88,7 @@ src/
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
-├── planning/        # Deterministic daily task recommendation rules
+├── planning/        # Deterministic recommendations and workload calculations
 ├── schemas/         # Shared Zod validation schemas
 └── types/           # Shared TypeScript types
 ```
@@ -116,6 +116,15 @@ confirm or update confirmation, and complete planned tasks. Rule-based
 suggestions can be dismissed for the current page view; `/completed` preserves
 completed tasks and allows reopening them. Upcoming remains a placeholder for
 later planning features.
+
+Today capacity is configured in whole minutes from 1 to 1,440. A stored value
+of `0` means the user has not configured capacity. Setting capacity before
+creating a plan creates an empty plan for that date. Workload totals use the
+current estimated durations on planned tasks; tasks without a valid estimate
+are counted separately and prevent the interface from claiming that a plan
+fits. Recommendations with known durations are only included when they fit
+within the remaining known capacity. Unknown-duration tasks remain visible,
+and users can still add any active task manually.
 Password settings remain available at `/settings/password`.
 
 Task counts and previews are fetched server-side for the authenticated user.

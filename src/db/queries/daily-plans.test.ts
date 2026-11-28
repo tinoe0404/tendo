@@ -46,6 +46,7 @@ import {
   listAvailableDailyPlanTasksForUser,
   removeDailyPlanTaskForUser,
   reorderDailyPlanTasksForUser,
+  updateDailyPlanAvailabilityForUser,
 } from "./daily-plans";
 import { dailyPlanTasks, dailyPlans, tasks } from "../schema";
 
@@ -213,6 +214,25 @@ describe("daily plan database queries", () => {
     expect(queryText).toContain("available_minutes");
     expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
     expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+  });
+
+  it("upserts available minutes for one owner plan and date", async () => {
+    mocks.sqlClient.mockResolvedValueOnce([{ id: PLAN_ID }]);
+
+    await expect(
+      updateDailyPlanAvailabilityForUser(USER_ID, PLAN_DATE, 240),
+    ).resolves.toBe(true);
+
+    const query = mocks.sqlClient.mock.calls[0]?.[0];
+    const queryText = Array.isArray(query) ? query.join("") : "";
+    expect(queryText).toContain("INSERT INTO daily_plans");
+    expect(queryText).toContain("ON CONFLICT (user_id, plan_date)");
+    expect(queryText).toContain(
+      "available_minutes = EXCLUDED.available_minutes",
+    );
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(240);
   });
 
   it("lists only unplanned active tasks scoped to the owner and date", async () => {

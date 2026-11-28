@@ -1,6 +1,19 @@
 import { z } from "zod";
 
 export const dailyPlanDateSchema = z.iso.date();
+export const MAX_DAILY_AVAILABLE_MINUTES = 1440;
+
+export const updateDailyPlanAvailabilitySchema = z.object({
+  planDate: dailyPlanDateSchema,
+  availableMinutes: z
+    .number()
+    .int("Available time must be a whole number of minutes.")
+    .min(1, "Enter at least one available minute.")
+    .max(
+      MAX_DAILY_AVAILABLE_MINUTES,
+      `Available time must be ${MAX_DAILY_AVAILABLE_MINUTES} minutes or less.`,
+    ),
+});
 
 export const completeDailyPlanTaskSchema = z.object({
   planDate: dailyPlanDateSchema,

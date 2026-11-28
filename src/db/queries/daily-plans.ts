@@ -37,6 +37,29 @@ export async function createDailyPlanForUser(
   return parsedRows.data.length > 0;
 }
 
+export async function updateDailyPlanAvailabilityForUser(
+  userId: string,
+  planDate: string,
+  availableMinutes: number,
+): Promise<boolean> {
+  const rows = await sqlClient`
+    INSERT INTO daily_plans (user_id, plan_date, available_minutes)
+    VALUES (${userId}, ${planDate}::date, ${availableMinutes})
+    ON CONFLICT (user_id, plan_date)
+    DO UPDATE SET
+      available_minutes = EXCLUDED.available_minutes,
+      updated_at = now()
+    RETURNING id
+  `;
+  const parsedRows = z.array(z.object({ id: z.uuid() })).safeParse(rows);
+
+  if (!parsedRows.success) {
+    throw new Error("The database returned an invalid updated daily plan.");
+  }
+
+  return parsedRows.data.length > 0;
+}
+
 export async function listAvailableDailyPlanTasksForUser(
   userId: string,
   planDate: string,
