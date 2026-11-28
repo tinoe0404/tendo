@@ -1,7 +1,21 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray } from "drizzle-orm";
-import type { CreateTaskInput } from "@/schemas/task";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import type { CreateTaskInput, TaskInboxFilters } from "@/schemas/task";
 import { db } from "../client";
 import { tasks } from "../schema";
 
@@ -136,7 +150,85 @@ export async function getTaskCountsForUser(userId: string) {
   return { active, completed, total: active + completed };
 }
 
-export async function listActiveTasksForUser(userId: string, limit = 100) {
+export type ActiveTaskListOptions = {
+  limit?: number;
+  filters?: TaskInboxFilters;
+  todayDate?: string;
+};
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+function getTaskSortOrder(sort: TaskInboxFilters["sort"]): SQL[] {
+  switch (sort) {
+    case "oldest":
+      return [asc(tasks.createdAt), asc(tasks.id)];
+    case "due-date":
+      return [
+        sql`${tasks.dueDate} asc nulls last`,
+        desc(tasks.createdAt),
+        desc(tasks.id),
+      ];
+    case "priority":
+      return [
+        sql`case ${tasks.priority} when 'high' then 0 when 'medium' then 1 else 2 end asc`,
+        desc(tasks.createdAt),
+        desc(tasks.id),
+      ];
+    case "duration":
+      return [
+        sql`${tasks.estimatedDuration} asc nulls last`,
+        desc(tasks.createdAt),
+        desc(tasks.id),
+      ];
+    case "recent":
+      return [desc(tasks.createdAt), desc(tasks.id)];
+  }
+}
+
+export async function listActiveTasksForUser(
+  userId: string,
+  options: ActiveTaskListOptions = {},
+) {
+  const { filters, todayDate, limit = 100 } = options;
+  const conditions = [
+    eq(tasks.userId, userId),
+    inArray(tasks.status, ["open", "in_progress"]),
+  ];
+
+  if (filters?.q) {
+    const pattern = `%${escapeLikePattern(filters.q)}%`;
+    const searchCondition = or(
+      ilike(tasks.title, pattern),
+      ilike(tasks.description, pattern),
+    );
+
+    if (searchCondition) {
+      conditions.push(searchCondition);
+    }
+  }
+
+  if (filters && filters.priority !== "all") {
+    conditions.push(eq(tasks.priority, filters.priority));
+  }
+
+  if (filters && filters.due !== "all") {
+    if (!todayDate) {
+      throw new Error("A UTC date is required for due-date filtering.");
+    }
+
+    if (filters.due === "overdue") {
+      conditions.push(lt(tasks.dueDate, todayDate));
+    } else if (filters.due === "today") {
+      conditions.push(eq(tasks.dueDate, todayDate));
+    } else if (filters.due === "upcoming") {
+      conditions.push(gt(tasks.dueDate, todayDate));
+    } else if (filters.due === "no-date") {
+      conditions.push(isNull(tasks.dueDate));
+    }
+  }
+
   return db
     .select({
       id: tasks.id,
@@ -148,14 +240,9 @@ export async function listActiveTasksForUser(userId: string, limit = 100) {
       estimatedDuration: tasks.estimatedDuration,
     })
     .from(tasks)
-    .where(
-      and(
-        eq(tasks.userId, userId),
-        inArray(tasks.status, ["open", "in_progress"]),
-      ),
-    )
-    .orderBy(desc(tasks.createdAt))
-    .limit(limit);
+    .where(and(...conditions))
+    .orderBy(...getTaskSortOrder(filters?.sort ?? "recent"))
+    .limit(Math.min(Math.max(limit, 1), 100));
 }
 
 export async function listCompletedTasksForUser(userId: string) {

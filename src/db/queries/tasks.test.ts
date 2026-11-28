@@ -23,6 +23,25 @@ const mocks = vi.hoisted(() => ({
     column,
     values,
   })),
+  asc: vi.fn((column: unknown) => ({ direction: "asc", column })),
+  desc: vi.fn((column: unknown) => ({ direction: "desc", column })),
+  gt: vi.fn((column: unknown, value: unknown) => ({
+    operator: "gt",
+    column,
+    value,
+  })),
+  ilike: vi.fn((column: unknown, value: unknown) => ({
+    operator: "ilike",
+    column,
+    value,
+  })),
+  isNull: vi.fn((column: unknown) => ({ operator: "isNull", column })),
+  lt: vi.fn((column: unknown, value: unknown) => ({
+    operator: "lt",
+    column,
+    value,
+  })),
+  or: vi.fn((...conditions: unknown[]) => ({ operator: "or", conditions })),
 }));
 
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -33,6 +52,13 @@ vi.mock("drizzle-orm", async (importOriginal) => {
     and: mocks.and,
     eq: mocks.eq,
     inArray: mocks.inArray,
+    asc: mocks.asc,
+    desc: mocks.desc,
+    gt: mocks.gt,
+    ilike: mocks.ilike,
+    isNull: mocks.isNull,
+    lt: mocks.lt,
+    or: mocks.or,
   };
 });
 
@@ -260,7 +286,7 @@ describe("task database queries", () => {
   });
 
   it("excludes completed tasks from the active list query", async () => {
-    await listActiveTasksForUser(userId, 5);
+    await listActiveTasksForUser(userId, { limit: 5 });
 
     expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
     expect(mocks.inArray).toHaveBeenCalledWith(tasks.status, [
@@ -269,4 +295,102 @@ describe("task database queries", () => {
     ]);
     expect(mocks.limit).toHaveBeenCalledWith(5);
   });
+
+  it("combines escaped title/description search with priority and due filters", async () => {
+    await listActiveTasksForUser(userId, {
+      filters: {
+        q: "draft_10%",
+        priority: "high",
+        due: "overdue",
+        sort: "priority",
+      },
+      todayDate: "2026-11-28",
+    });
+
+    expect(mocks.ilike).toHaveBeenCalledWith(tasks.title, "%draft\\_10\\%%");
+    expect(mocks.ilike).toHaveBeenCalledWith(
+      tasks.description,
+      "%draft\\_10\\%%",
+    );
+    expect(mocks.or).toHaveBeenCalledOnce();
+    expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
+    expect(mocks.eq).toHaveBeenCalledWith(tasks.priority, "high");
+    expect(mocks.lt).toHaveBeenCalledWith(tasks.dueDate, "2026-11-28");
+    expect(mocks.inArray).toHaveBeenCalledWith(tasks.status, [
+      "open",
+      "in_progress",
+    ]);
+  });
+
+  it.each(["high", "medium", "low"] as const)(
+    "filters to %s priority tasks",
+    async (priority) => {
+      await listActiveTasksForUser(userId, {
+        filters: {
+          q: "",
+          priority,
+          due: "all",
+          sort: "recent",
+        },
+      });
+
+      expect(mocks.eq).toHaveBeenCalledWith(tasks.userId, userId);
+      expect(mocks.eq).toHaveBeenCalledWith(tasks.priority, priority);
+    },
+  );
+
+  it.each([
+    ["overdue", "lt"],
+    ["today", "eq"],
+    ["upcoming", "gt"],
+    ["no-date", "isNull"],
+  ] as const)(
+    "applies the %s due-date filter in SQL",
+    async (due, operator) => {
+      await listActiveTasksForUser(userId, {
+        filters: { q: "", priority: "all", due, sort: "recent" },
+        todayDate: "2026-11-28",
+      });
+
+      if (operator === "lt") {
+        expect(mocks.lt).toHaveBeenCalledWith(tasks.dueDate, "2026-11-28");
+      } else if (operator === "eq") {
+        expect(mocks.eq).toHaveBeenCalledWith(tasks.dueDate, "2026-11-28");
+      } else if (operator === "gt") {
+        expect(mocks.gt).toHaveBeenCalledWith(tasks.dueDate, "2026-11-28");
+      } else {
+        expect(mocks.isNull).toHaveBeenCalledWith(tasks.dueDate);
+      }
+    },
+  );
+
+  it.each([
+    ["recent", "desc", tasks.createdAt, tasks.id],
+    ["oldest", "asc", tasks.createdAt, tasks.id],
+  ] as const)(
+    "sorts %s tasks deterministically",
+    async (sort, direction, createdAt, id) => {
+      await listActiveTasksForUser(userId, {
+        filters: { q: "", priority: "all", due: "all", sort },
+      });
+
+      const order = direction === "asc" ? mocks.asc : mocks.desc;
+      expect(order).toHaveBeenNthCalledWith(1, createdAt);
+      expect(order).toHaveBeenNthCalledWith(2, id);
+      expect(mocks.orderBy).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["due-date", "priority", "duration"] as const)(
+    "uses stable tie-breakers when sorting by %s",
+    async (sort) => {
+      await listActiveTasksForUser(userId, {
+        filters: { q: "", priority: "all", due: "all", sort },
+      });
+
+      expect(mocks.desc).toHaveBeenNthCalledWith(1, tasks.createdAt);
+      expect(mocks.desc).toHaveBeenNthCalledWith(2, tasks.id);
+      expect(mocks.orderBy).toHaveBeenCalledOnce();
+    },
+  );
 });

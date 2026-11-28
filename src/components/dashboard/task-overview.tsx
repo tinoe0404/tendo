@@ -101,7 +101,9 @@ export function TaskOverview({ counts }: { counts: TaskCounts | null }) {
             aria-valuenow={counts ? percentage : undefined}
             aria-valuetext={
               counts
-                ? `${counts.completed} of ${counts.total} tasks completed`
+                ? counts.total === 0
+                  ? "No active or completed tasks yet"
+                  : `${counts.completed} of ${counts.total} tasks completed`
                 : undefined
             }
             className="bg-muted h-2 w-full overflow-hidden rounded-full"

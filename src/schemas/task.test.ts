@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createTaskSchema, taskCompletionSchema } from "./task";
+import {
+  createTaskSchema,
+  taskCompletionSchema,
+  taskInboxFiltersSchema,
+} from "./task";
 
 describe("task creation schema", () => {
   it("accepts a title-only task and normalizes its title", () => {
@@ -81,6 +85,25 @@ describe("task creation schema", () => {
         taskId: "not-a-uuid",
         completed: "true",
       }).success,
+    ).toBe(false);
+  });
+
+  it("normalizes inbox filters and rejects oversized searches", () => {
+    expect(
+      taskInboxFiltersSchema.parse({
+        q: "  proposal  ",
+        priority: "high",
+        due: "overdue",
+        sort: "duration",
+      }),
+    ).toEqual({
+      q: "proposal",
+      priority: "high",
+      due: "overdue",
+      sort: "duration",
+    });
+    expect(
+      taskInboxFiltersSchema.safeParse({ q: "x".repeat(101) }).success,
     ).toBe(false);
   });
 });

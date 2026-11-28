@@ -26,7 +26,7 @@ export default async function DashboardPage() {
 
   const [countsResult, activeTasksResult] = await Promise.allSettled([
     getTaskCountsForUser(session.user.id),
-    listActiveTasksForUser(session.user.id, 5),
+    listActiveTasksForUser(session.user.id, { limit: 5 }),
   ]);
 
   if (countsResult.status === "fulfilled") {

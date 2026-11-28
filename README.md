@@ -6,7 +6,8 @@ Tendo is a personal task management application built around one principle:
 This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
 creation, editing, completion, reopening, permanent deletion, an active inbox,
-and completed-task history. Daily planning is not implemented yet.
+completed-task history, and inbox search, filters, and sorting. Daily planning
+is not implemented yet.
 
 ## Technology stack
 
@@ -94,6 +95,8 @@ Authentication routes are functional. The dashboard is protected and uses user-s
 completed counts, overall completion progress, and a short active-task
 preview. Daily-plan metrics are not reported until daily planning exists.
 Tasks can be created, edited, completed, reopened, and permanently deleted.
+The active inbox supports title/description search, combined priority and due
+date filters, deterministic sorting, and UTC-based due-date categories.
 
 ## Authenticated application
 
@@ -111,6 +114,9 @@ Password settings remain available at `/settings/password`.
 Task counts and previews are fetched server-side for the authenticated user.
 Completion updates the original task's status and timestamps; completed tasks
 are excluded from active work and remain available in `/completed`.
+The inbox applies search, filters, and sorting in the user-scoped database
+query. Due-date categories use UTC until user time-zone preferences are added;
+see [DATABASE.md](./DATABASE.md) for the implications.
 
 ## Design system
 

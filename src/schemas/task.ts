@@ -12,9 +12,25 @@ export const dailyPlanTaskStatuses = [
   "completed",
   "skipped",
 ] as const;
+export const taskPriorityFilters = ["all", "high", "medium", "low"] as const;
+export const taskDueDateFilters = [
+  "all",
+  "overdue",
+  "today",
+  "upcoming",
+  "no-date",
+] as const;
+export const taskSortOptions = [
+  "recent",
+  "oldest",
+  "due-date",
+  "priority",
+  "duration",
+] as const;
 
 export const TASK_TITLE_MAX_LENGTH = 200;
 export const TASK_DESCRIPTION_MAX_LENGTH = 5_000;
+export const TASK_SEARCH_MAX_LENGTH = 100;
 
 export const taskPrioritySchema = z.enum(taskPriorities);
 export const taskStatusSchema = z.enum(taskStatuses);
@@ -67,5 +83,20 @@ export const taskCompletionSchema = z.object({
   completed: z.boolean(),
 });
 
+export const taskInboxFiltersSchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(
+      TASK_SEARCH_MAX_LENGTH,
+      `Search must be ${TASK_SEARCH_MAX_LENGTH} characters or fewer.`,
+    )
+    .default(""),
+  priority: z.enum(taskPriorityFilters).default("all"),
+  due: z.enum(taskDueDateFilters).default("all"),
+  sort: z.enum(taskSortOptions).default("recent"),
+});
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type TaskInboxFilters = z.infer<typeof taskInboxFiltersSchema>;

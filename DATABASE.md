@@ -35,6 +35,22 @@ interactive or long-lived database sessions.
   in multiple plans, but only once in a given plan. Positions are unique within
   a plan.
 
+## Task inbox queries
+
+The active inbox applies owner, active-status, search, priority, and due-date
+filters in PostgreSQL before sorting and limiting results. Existing
+`tasks_user_status_idx` and `tasks_user_due_date_idx` support the main scoped
+queries; no new indexes or database extensions were added. Title and description
+substring search uses `ILIKE` within the authenticated user's active tasks.
+If task volume grows substantially, measure query plans before considering a
+PostgreSQL trigram index. The inbox currently returns up to 100 matching tasks.
+
+Due-date categories and filters use the UTC calendar day until Tendo has a
+user time-zone preference. Because due dates are date-only values, users near
+UTC midnight may see a due date categorized differently from their local
+calendar day. Dates are displayed using UTC as well; due dates are never
+rewritten by search or filtering.
+
 All foreign keys cascade on parent deletion. The join table includes an
 additional `user_id` so composite foreign keys can enforce that a plan and its
 task belong to the same user. Deleting a task permanently removes its

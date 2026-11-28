@@ -1,41 +1,91 @@
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/auth/session";
+import { TaskInboxControls } from "@/components/tasks/task-inbox-controls";
 import { QuickAddTaskDialog } from "@/components/tasks/quick-add-task-dialog";
 import { TaskList } from "@/components/tasks/task-list";
 import { listActiveTasksForUser } from "@/db/queries/tasks";
+import { taskInboxFiltersSchema, type TaskInboxFilters } from "@/schemas/task";
+import { getUtcDateString } from "@/tasks/dates";
 import { logTaskFailure } from "@/tasks/log";
 
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
+type SearchParams = Record<string, string | string[] | undefined>;
 
-export default async function TasksPage() {
+const defaultFilters: TaskInboxFilters = {
+  q: "",
+  priority: "all",
+  due: "all",
+  sort: "recent",
+};
+
+function firstSearchParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+export default async function TasksPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
   const session = await getCurrentSession();
 
   if (!session) {
     redirect("/login");
   }
 
+  const params = await searchParams;
+  const parsedFilters = taskInboxFiltersSchema.safeParse({
+    q: firstSearchParam(params.q),
+    priority: firstSearchParam(params.priority),
+    due: firstSearchParam(params.due),
+    sort: firstSearchParam(params.sort),
+  });
+  const filters = parsedFilters.success ? parsedFilters.data : defaultFilters;
+  const todayDate = getUtcDateString();
   let tasks: ActiveTask[] = [];
-  let error: string | undefined;
+  let error = parsedFilters.success
+    ? undefined
+    : (parsedFilters.error.issues[0]?.message ??
+      "Check the search and filter values.");
 
-  try {
-    tasks = await listActiveTasksForUser(session.user.id);
-  } catch (cause) {
-    logTaskFailure("list", cause);
-    error = "Please try again in a moment.";
+  if (!error) {
+    try {
+      tasks = await listActiveTasksForUser(session.user.id, {
+        filters,
+        todayDate,
+      });
+    } catch (cause) {
+      logTaskFailure("list", cause);
+      error = "Please try again in a moment.";
+    }
   }
 
   return (
-    <section className="mx-auto max-w-4xl space-y-8">
+    <section className="mx-auto max-w-6xl space-y-8">
       <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
         <div className="space-y-2">
           <h1 className="text-title font-semibold tracking-tight">My Tasks</h1>
           <p className="text-muted-foreground text-sm leading-6">
-            Capture and keep track of your active tasks.
+            Search, sort, and focus on your active work.
           </p>
         </div>
         <QuickAddTaskDialog />
       </header>
-      <TaskList tasks={tasks} error={error} />
+      <TaskInboxControls
+        key={JSON.stringify([
+          filters.q,
+          filters.priority,
+          filters.due,
+          filters.sort,
+        ])}
+        filters={filters}
+      />
+      <TaskList
+        tasks={tasks}
+        error={error}
+        filters={filters}
+        todayDate={todayDate}
+      />
     </section>
   );
 }
