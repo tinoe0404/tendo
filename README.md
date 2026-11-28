@@ -76,4 +76,3 @@ src/
 
 The `db`, `schemas`, `server`, and `types` directories are placeholders for
 future phases; no database or task-management behavior is included yet.
-# tendo
