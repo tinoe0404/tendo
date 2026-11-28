@@ -12,6 +12,10 @@ type ConfirmationDialogProps = {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  pending?: boolean;
+  pendingLabel?: string;
+  error?: string;
+  closeOnConfirm?: boolean;
   onConfirm: () => void;
 };
 
@@ -23,11 +27,22 @@ export function ConfirmationDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   destructive = false,
+  pending = false,
+  pendingLabel = "Working...",
+  error,
+  closeOnConfirm = true,
   onConfirm,
 }: ConfirmationDialogProps) {
   function handleConfirm() {
+    if (pending) {
+      return;
+    }
+
     onConfirm();
-    onOpenChange(false);
+
+    if (closeOnConfirm) {
+      onOpenChange(false);
+    }
   }
 
   return (
@@ -40,15 +55,24 @@ export function ConfirmationDialog({
               <AlertDialogPrimitive.Title className="text-lg leading-snug font-semibold tracking-tight">
                 {title}
               </AlertDialogPrimitive.Title>
-              <AlertDialogPrimitive.Description className="text-muted-foreground text-sm leading-6">
+              <AlertDialogPrimitive.Description className="text-muted-foreground text-sm leading-6 break-words">
                 {description}
               </AlertDialogPrimitive.Description>
             </div>
+            {error && (
+              <p
+                role="alert"
+                className="border-destructive/30 bg-destructive/5 text-destructive mt-4 rounded-md border px-3 py-2 text-sm"
+              >
+                {error}
+              </p>
+            )}
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => onOpenChange(false)}
+                disabled={pending}
               >
                 {cancelLabel}
               </Button>
@@ -56,9 +80,10 @@ export function ConfirmationDialog({
                 type="button"
                 variant={destructive ? "destructive" : "default"}
                 className={cn(!destructive && "min-w-24")}
+                disabled={pending}
                 onClick={handleConfirm}
               >
-                {confirmLabel}
+                {pending ? pendingLabel : confirmLabel}
               </Button>
             </div>
           </AlertDialogPrimitive.Popup>

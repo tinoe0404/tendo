@@ -37,8 +37,12 @@ interactive or long-lived database sessions.
 
 All foreign keys cascade on parent deletion. The join table includes an
 additional `user_id` so composite foreign keys can enforce that a plan and its
-task belong to the same user. Deleting a plan or task removes only its join
-entries, not the other parent record.
+task belong to the same user. Deleting a task permanently removes its
+`daily_plan_tasks` entries through the existing task-owner foreign key; it does
+not delete the daily plans or other tasks. The task deletion confirmation
+discloses that linked plan entries are also removed. If plan-entry history must
+be retained in the future, change this relationship to restrict deletion or
+introduce an explicit retention model in a separate reviewed migration.
 
 ## Schema decisions
 
@@ -52,7 +56,8 @@ entries, not the other parent record.
   nullable. Estimates and plan positions must be positive/nonnegative
   respectively; available minutes and positions may be zero.
 - `created_at` and `updated_at` default to the current time. There is no
-  database trigger for `updated_at`; future write code must update it.
+  database trigger for `updated_at`; task edits set it in application code and
+  leave `created_at` unchanged.
 - The database enforces case-insensitive unique emails. Future registration code
   should still normalize email addresses consistently.
 

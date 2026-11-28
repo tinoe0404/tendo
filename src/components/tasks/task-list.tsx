@@ -1,6 +1,10 @@
+"use client";
+
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { TaskActions } from "./task-actions";
 import type { listActiveTasksForUser } from "@/db/queries/tasks";
 
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
@@ -12,11 +16,17 @@ function formatDueDate(dueDate: string) {
   }).format(new Date(`${dueDate}T00:00:00Z`));
 }
 
-function TaskRow({ task }: { task: ActiveTask }) {
+function TaskRow({
+  task,
+  onDeleted,
+}: {
+  task: ActiveTask;
+  onDeleted: (title: string) => void;
+}) {
   return (
     <li>
       <Card>
-        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
           <div className="min-w-0 space-y-1">
             <h2 className="font-medium break-words">{task.title}</h2>
             {task.description && (
@@ -31,7 +41,7 @@ function TaskRow({ task }: { task: ActiveTask }) {
               )}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             <Badge
               variant={
                 task.priority === "high"
@@ -46,6 +56,7 @@ function TaskRow({ task }: { task: ActiveTask }) {
             <Badge variant="outline">
               {task.status === "in_progress" ? "In progress" : "Open"}
             </Badge>
+            <TaskActions task={task} onDeleted={onDeleted} />
           </div>
         </CardContent>
       </Card>
@@ -60,30 +71,51 @@ export function TaskList({
   tasks: ActiveTask[];
   error?: string;
 }) {
+  const [notice, setNotice] = useState("");
+
   if (error) {
     return (
-      <Card>
-        <EmptyState title="Tasks couldn't be loaded" description={error} />
-      </Card>
+      <>
+        <Card>
+          <EmptyState title="Tasks couldn't be loaded" description={error} />
+        </Card>
+        <p role="status" aria-live="polite" className="sr-only">
+          {notice}
+        </p>
+      </>
     );
   }
 
   if (tasks.length === 0) {
     return (
-      <Card>
-        <EmptyState
-          title="No active tasks yet"
-          description="Tasks you create will be collected here. Add one to get started."
-        />
-      </Card>
+      <>
+        <Card>
+          <EmptyState
+            title="No active tasks yet"
+            description="Tasks you create will be collected here. Add one to get started."
+          />
+        </Card>
+        <p role="status" aria-live="polite" className="sr-only">
+          {notice}
+        </p>
+      </>
     );
   }
 
   return (
-    <ul className="space-y-3" aria-label="Active tasks">
-      {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} />
-      ))}
-    </ul>
+    <>
+      <ul className="space-y-3" aria-label="Active tasks">
+        {tasks.map((task) => (
+          <TaskRow
+            key={task.id}
+            task={task}
+            onDeleted={(title) => setNotice(`Task deleted: ${title}.`)}
+          />
+        ))}
+      </ul>
+      <p role="status" aria-live="polite" className="sr-only">
+        {notice}
+      </p>
+    </>
   );
 }

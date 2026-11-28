@@ -5,8 +5,8 @@ Tendo is a personal task management application built around one principle:
 
 This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
-creation with an active task inbox. Task editing, completion, and daily
-planning are not implemented yet.
+creation, editing, permanent deletion, and an active task inbox. Task
+completion and daily planning are not implemented yet.
 
 ## Technology stack
 
@@ -17,7 +17,7 @@ planning are not implemented yet.
 - [Neon](https://neon.tech/) PostgreSQL with [Drizzle ORM](https://orm.drizzle.team/)
 - [Zod](https://zod.dev/) for shared schema validation
 - [Argon2id](https://github.com/ranisalt/node-argon2) password hashing
-- [Vitest](https://vitest.dev/) for authentication and task-creation tests
+- [Vitest](https://vitest.dev/) for authentication and task-workflow tests
 - [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/)
 - npm
 
@@ -92,8 +92,8 @@ src/
 
 Authentication routes are functional. The dashboard is protected and presents
 the current product direction without fabricated task or productivity data.
-Tasks can be created and viewed in the active task inbox; editing, completion,
-and daily planning remain out of scope.
+Tasks can be created, edited, and permanently deleted in the active task
+inbox. Completion and daily planning remain out of scope.
 
 ## Authenticated application
 
@@ -109,9 +109,9 @@ Password settings remain available at `/settings/password`.
 
 The dashboard currently uses the authenticated session for the welcome name
 and displays explicit unavailable states for daily-plan counts, progress, and
-planned-task previews. The quick-add dialog persists tasks through a
-session-validated Server Action; data not yet backed by planning features is
-not shown as a real statistic.
+planned-task previews. The quick-add dialog persists tasks through a session-validated Server Action;
+task edits and deletions use the same user-scoped server-side access pattern.
+Data not yet backed by planning features is not shown as a real statistic.
 
 ## Design system
 

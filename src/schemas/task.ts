@@ -19,6 +19,7 @@ export const TASK_DESCRIPTION_MAX_LENGTH = 5_000;
 export const taskPrioritySchema = z.enum(taskPriorities);
 export const taskStatusSchema = z.enum(taskStatuses);
 export const dailyPlanTaskStatusSchema = z.enum(dailyPlanTaskStatuses);
+export const taskIdSchema = z.uuid();
 
 export const createTaskSchema = z.object({
   title: z
@@ -57,4 +58,9 @@ export const createTaskSchema = z.object({
   ),
 });
 
+export const updateTaskSchema = createTaskSchema.extend({
+  taskId: taskIdSchema,
+});
+
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
+export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;

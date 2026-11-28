@@ -38,6 +38,39 @@ export async function createTaskForUser(
   return task;
 }
 
+export async function updateTaskForUser(
+  userId: string,
+  taskId: string,
+  input: CreateTaskInput,
+): Promise<boolean> {
+  const [task] = await db
+    .update(tasks)
+    .set({
+      title: input.title,
+      description: input.description ?? null,
+      priority: input.priority ?? "medium",
+      dueDate: input.dueDate ?? null,
+      estimatedDuration: input.estimatedDuration ?? null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
+    .returning({ id: tasks.id });
+
+  return task !== undefined;
+}
+
+export async function deleteTaskForUser(
+  userId: string,
+  taskId: string,
+): Promise<boolean> {
+  const [task] = await db
+    .delete(tasks)
+    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
+    .returning({ id: tasks.id });
+
+  return task !== undefined;
+}
+
 export async function listActiveTasksForUser(userId: string) {
   return db
     .select({
@@ -48,7 +81,6 @@ export async function listActiveTasksForUser(userId: string) {
       status: tasks.status,
       dueDate: tasks.dueDate,
       estimatedDuration: tasks.estimatedDuration,
-      createdAt: tasks.createdAt,
     })
     .from(tasks)
     .where(

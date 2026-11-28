@@ -1,8 +1,16 @@
 "use server";
 
-import { createTaskSchema } from "@/schemas/task";
+import {
+  createTaskSchema,
+  taskIdSchema,
+  updateTaskSchema,
+} from "@/schemas/task";
 import { getCurrentSession } from "@/auth/session";
-import { createTaskForUser } from "@/db/queries/tasks";
+import {
+  createTaskForUser,
+  deleteTaskForUser,
+  updateTaskForUser,
+} from "@/db/queries/tasks";
 import { logTaskFailure } from "@/tasks/log";
 
 type CreateTaskActionResult =
@@ -15,21 +23,27 @@ type CreateTaskActionResult =
       error: string;
     };
 
+type TaskMutationResult = { ok: true } | { ok: false; error: string };
+
 function getFormString(formData: FormData, key: string): string {
   const value = formData.get(key);
   return typeof value === "string" ? value : "";
 }
 
-export async function createTaskAction(
-  formData: FormData,
-): Promise<CreateTaskActionResult> {
-  const parsed = createTaskSchema.safeParse({
+function getTaskFields(formData: FormData) {
+  return {
     title: getFormString(formData, "title"),
     description: getFormString(formData, "description"),
     priority: getFormString(formData, "priority"),
     dueDate: getFormString(formData, "dueDate"),
     estimatedDuration: getFormString(formData, "estimatedDuration"),
-  });
+  };
+}
+
+export async function createTaskAction(
+  formData: FormData,
+): Promise<CreateTaskActionResult> {
+  const parsed = createTaskSchema.safeParse(getTaskFields(formData));
 
   if (!parsed.success) {
     return {
@@ -52,6 +66,77 @@ export async function createTaskAction(
     return {
       ok: false,
       error: "We couldn't save that task. Please try again.",
+    };
+  }
+}
+
+export async function updateTaskAction(
+  formData: FormData,
+): Promise<TaskMutationResult> {
+  const parsed = updateTaskSchema.safeParse({
+    taskId: getFormString(formData, "taskId"),
+    ...getTaskFields(formData),
+  });
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? "Check the task details.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to update a task." };
+    }
+
+    const { taskId, ...input } = parsed.data;
+    const updated = await updateTaskForUser(session.user.id, taskId, input);
+
+    if (!updated) {
+      return { ok: false, error: "This task is no longer available." };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("update", error);
+    return {
+      ok: false,
+      error: "We couldn't update that task. Please try again.",
+    };
+  }
+}
+
+export async function deleteTaskAction(
+  taskId: string,
+): Promise<TaskMutationResult> {
+  const parsedTaskId = taskIdSchema.safeParse(taskId);
+
+  if (!parsedTaskId.success) {
+    return { ok: false, error: "This task is no longer available." };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to delete a task." };
+    }
+
+    const deleted = await deleteTaskForUser(session.user.id, parsedTaskId.data);
+
+    if (!deleted) {
+      return { ok: false, error: "This task is no longer available." };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("delete", error);
+    return {
+      ok: false,
+      error: "We couldn't delete that task. Please try again.",
     };
   }
 }
