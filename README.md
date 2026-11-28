@@ -90,6 +90,18 @@ src/
 Authentication routes are functional. The dashboard is a protected placeholder;
 task-management behavior remains out of scope.
 
+## Authenticated application
+
+Routes inside `src/app/(protected)/` share a server-protected application shell.
+The shell displays the authenticated user's profile, reuses the existing
+logout action, and provides desktop sidebar navigation plus a mobile bottom
+navigation bar.
+
+The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
+`/completed`. The latter four pages are placeholders; task management and daily
+planning are not implemented yet. Password settings remain available at
+`/settings/password`.
+
 ## Design system
 
 Tendo uses a calm, minimalist visual language with warm neutral surfaces and a
