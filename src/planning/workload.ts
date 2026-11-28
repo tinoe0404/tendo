@@ -5,9 +5,13 @@ export type WorkloadTask = {
 export type WorkloadStatus =
   "unconfigured" | "over_capacity" | "uncertain" | "within_capacity";
 
-export type CapacityFit = "fits" | "uncertain" | "not_configured";
+export type CapacityFit =
+  "fits" | "uncertain" | "not_configured" | "exceeds_capacity";
 
-export type CapacityAware<T> = T & { capacityFit: CapacityFit };
+export type CapacityAware<T> = T & {
+  capacityFit: CapacityFit;
+  carriedForward?: boolean;
+};
 
 export function isValidEstimatedDuration(
   duration: number | null,
@@ -75,7 +79,10 @@ export function calculateWorkload(
 }
 
 export function applyWorkloadToRecommendations<
-  T extends WorkloadTask & { reasons: string[] },
+  T extends WorkloadTask & {
+    reasons: string[];
+    carriedForward?: boolean;
+  },
 >(
   rankedRecommendations: readonly T[],
   availableMinutes: number,
@@ -116,6 +123,18 @@ export function applyWorkloadToRecommendations<
     }
 
     if (remainingMinutes === null || duration > remainingMinutes) {
+      if (recommendation.carriedForward === true) {
+        recommendations.push({
+          ...recommendation,
+          capacityFit: "exceeds_capacity",
+          reasons: [
+            ...recommendation.reasons,
+            "This carried-forward task exceeds remaining estimated capacity; review before adding.",
+          ],
+        });
+        continue;
+      }
+
       excludedForCapacity += 1;
       continue;
     }

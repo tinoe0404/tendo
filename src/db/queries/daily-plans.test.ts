@@ -126,7 +126,7 @@ describe("daily plan database queries", () => {
     expect(mocks.orderBy).not.toHaveBeenCalled();
   });
 
-  it("adds only an active owner's task to an existing plan", async () => {
+  it("serializes additions and prevents duplicate active task membership", async () => {
     const result = await addTaskToDailyPlanForUser(
       USER_ID,
       PLAN_DATE,
@@ -154,6 +154,15 @@ describe("daily plan database queries", () => {
     expect(addQueryText).toContain(
       "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
     );
+    expect(addQueryText).toContain("carried_forward");
+    expect(addQueryText).toContain("previous_plan.plan_date <");
+    expect(addQueryText).toContain("previous_link.plan_status = 'planned'");
+    expect(addQueryText).toContain(
+      "previous_link.user_id = active_task.user_id",
+    );
+    expect(addQueryText).not.toContain("INSERT INTO tasks");
+    expect(mocks.sqlClient.mock.calls[1]).toContain(PLAN_DATE);
+    expect(mocks.sqlClient.mock.calls[1]).toContain(USER_ID);
   });
 
   it("returns null when the plan task already exists or no plan is available", async () => {

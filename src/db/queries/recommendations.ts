@@ -17,11 +17,7 @@ export async function listRecommendationCandidatesForUser(
     WHERE previous_link.task_id = ${tasks.id}
       AND previous_link.user_id = ${userId}
       AND previous_plan.plan_date < ${planDate}::date
-      AND previous_link.plan_status IN ('planned', 'completed')
-      AND (
-        previous_link.plan_status = 'planned'
-        OR previous_link.carried_forward = true
-      )
+      AND previous_link.plan_status = 'planned'
   )`;
   const notAlreadyPlanned = sql`NOT EXISTS (
     SELECT 1

@@ -90,6 +90,26 @@ describe("daily workload calculations", () => {
     expect(result.excludedForCapacity).toBe(0);
   });
 
+  it("keeps carried-forward tasks visible when their estimates exceed capacity", () => {
+    const result = applyWorkloadToRecommendations(
+      [
+        {
+          id: "carried",
+          estimatedDuration: 90,
+          carriedForward: true,
+          reasons: ["Carried forward from a previous plan."],
+        },
+        { id: "new", estimatedDuration: 90, reasons: [] },
+      ],
+      60,
+      [],
+    );
+
+    expect(result.recommendations.map(({ id }) => id)).toEqual(["carried"]);
+    expect(result.recommendations[0]?.capacityFit).toBe("exceeds_capacity");
+    expect(result.excludedForCapacity).toBe(1);
+  });
+
   it("keeps candidates visible when capacity is unset and flags the uncertainty", () => {
     const result = applyWorkloadToRecommendations(
       [{ id: "candidate", estimatedDuration: 120, reasons: [] }],

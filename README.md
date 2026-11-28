@@ -117,14 +117,20 @@ suggestions can be dismissed for the current page view; `/completed` preserves
 completed tasks and allows reopening them. Upcoming remains a placeholder for
 later planning features.
 
+Unfinished active tasks from any earlier plan appear as carried-forward
+recommendations until the user adds or dismisses them. Adding one reuses the
+original task record and marks only its new daily-plan association; opening or
+dismissing a recommendation does not change task records or historical plans.
+
 Today capacity is configured in whole minutes from 1 to 1,440. A stored value
 of `0` means the user has not configured capacity. Setting capacity before
 creating a plan creates an empty plan for that date. Workload totals use the
 current estimated durations on planned tasks; tasks without a valid estimate
 are counted separately and prevent the interface from claiming that a plan
-fits. Recommendations with known durations are only included when they fit
-within the remaining known capacity. Unknown-duration tasks remain visible,
-and users can still add any active task manually.
+fits. New recommendations with known durations are only included when they fit
+within the remaining known capacity. Carried-forward tasks remain visible even
+when over capacity, with a clear warning; unknown-duration tasks also remain
+visible. Users can still add any active task manually.
 Password settings remain available at `/settings/password`.
 
 Task counts and previews are fetched server-side for the authenticated user.

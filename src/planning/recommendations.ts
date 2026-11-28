@@ -1,4 +1,5 @@
 import { isValidEstimatedDuration } from "./workload";
+import { identifyCarryForwardTaskIds } from "./carry-forward";
 
 export type RecommendationCandidate = {
   id: string;
@@ -18,6 +19,7 @@ export type TaskRecommendation = {
   dueDate: string | null;
   estimatedDuration: number | null;
   status: RecommendationCandidate["status"];
+  carriedForward: boolean;
   score: number;
   reasons: string[];
 };
@@ -94,6 +96,7 @@ function getRecommendation(candidate: RecommendationCandidate, today: string) {
     dueDate: candidate.dueDate,
     estimatedDuration: hasValidDuration ? candidate.estimatedDuration : null,
     status: candidate.status,
+    carriedForward: candidate.carriedForward,
     score,
     reasons,
     dueSort: candidate.dueDate,
@@ -141,6 +144,7 @@ export function recommendTasks(
   candidates: RecommendationCandidate[],
   today: string,
 ): TaskRecommendation[] {
+  const carryForwardTaskIds = identifyCarryForwardTaskIds(candidates);
   const uniqueCandidates = new Map<string, RecommendationCandidate>();
 
   for (const candidate of candidates) {
@@ -154,9 +158,16 @@ export function recommendTasks(
       existing
         ? {
             ...existing,
-            carriedForward: existing.carriedForward || candidate.carriedForward,
+            carriedForward:
+              carryForwardTaskIds.has(candidate.id) ||
+              existing.carriedForward ||
+              candidate.carriedForward,
           }
-        : candidate,
+        : {
+            ...candidate,
+            carriedForward:
+              carryForwardTaskIds.has(candidate.id) || candidate.carriedForward,
+          },
     );
   }
 
@@ -179,6 +190,7 @@ export function recommendTasks(
     dueDate: recommendation.dueDate,
     estimatedDuration: recommendation.estimatedDuration,
     status: recommendation.status,
+    carriedForward: recommendation.carriedForward,
     score: recommendation.score,
     reasons: recommendation.reasons,
   }));

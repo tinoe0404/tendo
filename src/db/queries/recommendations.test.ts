@@ -84,7 +84,7 @@ describe("recommendation candidate query", () => {
     expect(query.params).toContain(PLAN_DATE);
   });
 
-  it("uses earlier unfinished plan entries to identify carry-forward tasks", async () => {
+  it("uses only earlier unfinished plan entries to identify carry-forward tasks", async () => {
     await listRecommendationCandidatesForUser(USER_ID, PLAN_DATE);
 
     const selection = mocks.select.mock.calls[0]?.[0] as
@@ -98,8 +98,12 @@ describe("recommendation candidate query", () => {
 
     const query = new PgDialect().sqlToQuery(selection.carriedForward);
     expect(query.sql.toLowerCase()).toContain("previous_plan.plan_date <");
-    expect(query.sql.toLowerCase()).toContain("previous_link.carried_forward");
-    expect(query.sql.toLowerCase()).toContain("previous_link.plan_status");
+    expect(query.sql.toLowerCase()).toContain(
+      "previous_link.plan_status = 'planned'",
+    );
+    expect(query.sql.toLowerCase()).not.toContain(
+      "previous_link.plan_status = 'completed'",
+    );
     expect(query.params).toContain(USER_ID);
     expect(query.params).toContain(PLAN_DATE);
   });

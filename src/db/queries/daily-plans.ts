@@ -151,7 +151,17 @@ export async function addTaskToDailyPlanForUser(
           next_position.user_id,
           next_position.position,
           'planned',
-          false
+          EXISTS (
+            SELECT 1
+            FROM daily_plan_tasks previous_link
+            INNER JOIN daily_plans previous_plan
+              ON previous_plan.id = previous_link.daily_plan_id
+              AND previous_plan.user_id = previous_link.user_id
+            WHERE previous_link.task_id = active_task.id
+              AND previous_link.user_id = active_task.user_id
+              AND previous_plan.plan_date < ${planDate}::date
+              AND previous_link.plan_status = 'planned'
+          )
         FROM next_position
         INNER JOIN active_task
           ON active_task.user_id = next_position.user_id

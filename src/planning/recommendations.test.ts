@@ -46,6 +46,7 @@ describe("rule-based planning recommendations", () => {
     expect(results[3]?.reasons).toContain(
       "Carried forward from a previous plan.",
     );
+    expect(results[3]?.carriedForward).toBe(true);
   });
 
   it("considers short and moderate durations and explains missing information", () => {
@@ -76,7 +77,12 @@ describe("rule-based planning recommendations", () => {
   it("never recommends completed or cancelled tasks", () => {
     const results = recommendTasks(
       [
-        task({ id: "completed", status: "completed", priority: "high" }),
+        task({
+          id: "completed",
+          status: "completed",
+          priority: "high",
+          carriedForward: true,
+        }),
         task({ id: "cancelled", status: "cancelled", priority: "high" }),
       ],
       today,
@@ -93,6 +99,7 @@ describe("rule-based planning recommendations", () => {
     );
 
     expect(results).toHaveLength(1);
+    expect(results[0]?.carriedForward).toBe(true);
     expect(results[0]?.reasons).toContain(
       "Carried forward from a previous plan.",
     );

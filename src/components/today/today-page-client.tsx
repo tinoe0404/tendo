@@ -245,6 +245,9 @@ function RecommendationRow({
                 >
                   {recommendation.priority}
                 </Badge>
+                {recommendation.carriedForward && (
+                  <Badge variant="warning">Carried forward</Badge>
+                )}
                 {recommendation.dueDate && (
                   <span className="text-muted-foreground text-xs">
                     {formatDueDate(recommendation.dueDate, planDate)}
@@ -262,16 +265,20 @@ function RecommendationRow({
                   variant={
                     recommendation.capacityFit === "fits"
                       ? "success"
-                      : recommendation.capacityFit === "uncertain"
-                        ? "warning"
-                        : "secondary"
+                      : recommendation.capacityFit === "exceeds_capacity"
+                        ? "destructive"
+                        : recommendation.capacityFit === "uncertain"
+                          ? "warning"
+                          : "secondary"
                   }
                 >
                   {recommendation.capacityFit === "fits"
                     ? "Fits estimated time"
-                    : recommendation.capacityFit === "uncertain"
-                      ? "Fit uncertain"
-                      : "Capacity not set"}
+                    : recommendation.capacityFit === "exceeds_capacity"
+                      ? "Exceeds remaining time"
+                      : recommendation.capacityFit === "uncertain"
+                        ? "Fit uncertain"
+                        : "Capacity not set"}
                 </Badge>
               </div>
             </div>
