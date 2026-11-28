@@ -46,7 +46,7 @@ export function TaskOverview({ counts }: { counts: TaskCounts | null }) {
           Task overview
         </h2>
         <p className="text-muted-foreground text-sm">
-          Overall task counts; daily planning stats will be available later.
+          Overall counts for your active and completed tasks.
         </p>
       </div>
 
