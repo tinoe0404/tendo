@@ -65,5 +65,12 @@ describe("authentication schemas", () => {
         confirmPassword: "too short",
       }).success,
     ).toBe(false);
+    expect(
+      passwordChangeSchema.safeParse({
+        currentPassword: "current",
+        newPassword: "new secure passphrase",
+        confirmPassword: "different passphrase",
+      }).success,
+    ).toBe(false);
   });
 });

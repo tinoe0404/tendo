@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveNotificationPreferencesAction } from "@/app/actions/notifications";
+import { requestBrowserNotificationPermission } from "@/notifications/browser-permission";
 import type { NotificationPreferencesInput } from "@/schemas/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -153,35 +154,16 @@ export function NotificationSettings({
       return;
     }
 
-    if (!("Notification" in window)) {
-      setFeedback("This browser does not support browser notifications.");
-      return;
-    }
+    const result = await requestBrowserNotificationPermission(
+      "Notification" in window ? Notification : undefined,
+    );
+    refreshPermission((version) => version + 1);
 
-    if (Notification.permission === "denied") {
-      setFeedback(
-        "Browser notifications are blocked. Change this site’s permission in your browser settings.",
-      );
-      return;
-    }
-
-    try {
-      const result = await Notification.requestPermission();
-      refreshPermission((version) => version + 1);
-
-      if (result === "granted") {
-        updatePreference("browserEnabled", true);
-      } else {
-        updatePreference("browserEnabled", false);
-        setFeedback(
-          result === "denied"
-            ? "Permission was denied. Change this site's permission in your browser settings to enable browser notifications."
-            : "Browser notification permission was not granted.",
-        );
-      }
-    } catch {
+    if (result.permission === "granted") {
+      updatePreference("browserEnabled", true);
+    } else {
       updatePreference("browserEnabled", false);
-      setFeedback("The browser could not request notification permission.");
+      setFeedback(result.message ?? "Browser notifications are unavailable.");
     }
   }
 
@@ -192,13 +174,19 @@ export function NotificationSettings({
 
   function saveSettings() {
     startTransition(async () => {
-      const result = await saveNotificationPreferencesAction(preferences);
+      try {
+        const result = await saveNotificationPreferencesAction(preferences);
 
-      if (result.ok) {
-        setFeedback("Notification settings saved.");
-        router.refresh();
-      } else {
-        setFeedback(result.error);
+        if (result.ok) {
+          setFeedback("Notification settings saved.");
+          router.refresh();
+        } else {
+          setFeedback(result.error);
+        }
+      } catch {
+        setFeedback(
+          "Notification settings couldn't be saved. Please try again.",
+        );
       }
     });
   }

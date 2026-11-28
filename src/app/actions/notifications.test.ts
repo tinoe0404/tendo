@@ -79,6 +79,34 @@ describe("notification server actions", () => {
     );
   });
 
+  it("persists disabling and re-enabling notifications without sending them", async () => {
+    const disabledPreferences = {
+      ...preferences,
+      enabled: false,
+      browserEnabled: false,
+      emailEnabled: false,
+    };
+
+    await expect(
+      saveNotificationPreferencesAction(disabledPreferences),
+    ).resolves.toEqual({ ok: true });
+    await expect(
+      saveNotificationPreferencesAction(preferences),
+    ).resolves.toEqual({ ok: true });
+
+    expect(mocks.saveNotificationPreferencesForUser).toHaveBeenNthCalledWith(
+      1,
+      userId,
+      disabledPreferences,
+    );
+    expect(mocks.saveNotificationPreferencesForUser).toHaveBeenNthCalledWith(
+      2,
+      userId,
+      preferences,
+    );
+    expect(mocks.claimPendingBrowserDeliveries).not.toHaveBeenCalled();
+  });
+
   it("does not read browser reminders without an authenticated session", async () => {
     mocks.getCurrentSession.mockResolvedValue(null);
 

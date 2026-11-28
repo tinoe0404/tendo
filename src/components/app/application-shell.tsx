@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Bell, Check, KeyRound, LogOut } from "lucide-react";
+import { Check, LogOut, Settings } from "lucide-react";
 import type { AuthenticatedSession } from "@/auth/service";
 import { logoutAction } from "@/app/actions/auth";
 import { Button } from "@/components/ui/button";
@@ -57,18 +57,11 @@ function SidebarProfile({ user }: { user: AppUser }) {
         </div>
       </div>
       <Link
-        href="/settings/notifications"
+        href="/settings"
         className="rounded-button text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-ring mt-4 flex min-h-10 items-center gap-2 px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
       >
-        <Bell aria-hidden="true" className="size-4" />
-        Notification settings
-      </Link>
-      <Link
-        href="/settings/password"
-        className="rounded-button text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-ring mt-1 flex min-h-10 items-center gap-2 px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
-      >
-        <KeyRound aria-hidden="true" className="size-4" />
-        Password settings
+        <Settings aria-hidden="true" className="size-4" />
+        Settings
       </Link>
       <form action={logoutAction} className="mt-1">
         <Button
@@ -101,20 +94,12 @@ function AppHeader({ user }: { user: AppUser }) {
             {user.name}
           </span>
           <Link
-            href="/settings/notifications"
-            aria-label="Notification settings"
-            title="Notification settings"
+            href="/settings"
+            aria-label="Settings"
+            title="Settings"
             className="rounded-button text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-10 items-center justify-center transition-colors focus-visible:ring-2 focus-visible:outline-none lg:hidden"
           >
-            <Bell aria-hidden="true" className="size-4" />
-          </Link>
-          <Link
-            href="/settings/password"
-            aria-label="Password settings"
-            title="Password settings"
-            className="rounded-button text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring flex size-10 items-center justify-center transition-colors focus-visible:ring-2 focus-visible:outline-none lg:hidden"
-          >
-            <KeyRound aria-hidden="true" className="size-4" />
+            <Settings aria-hidden="true" className="size-4" />
           </Link>
           <form action={logoutAction} className="lg:hidden">
             <Button
