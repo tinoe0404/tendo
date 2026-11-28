@@ -40,7 +40,12 @@ vi.mock("../client", () => ({
 import {
   addTaskToDailyPlanForUser,
   completeDailyPlanTaskForUser,
+  confirmDailyPlanForUser,
+  createDailyPlanForUser,
   getDailyPlanForUser,
+  listAvailableDailyPlanTasksForUser,
+  removeDailyPlanTaskForUser,
+  reorderDailyPlanTasksForUser,
 } from "./daily-plans";
 import { dailyPlanTasks, dailyPlans, tasks } from "../schema";
 
@@ -48,9 +53,10 @@ const USER_ID = "550e8400-e29b-41d4-a716-446655440000";
 const PLAN_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 const PLAN_TASK_ID = "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4";
 const PLAN_DATE = "2026-11-28";
-const plan = { id: PLAN_ID, availableMinutes: 240 };
+const plan = { id: PLAN_ID, availableMinutes: 240, confirmedAt: null };
 const plannedTask = {
   planTaskId: PLAN_TASK_ID,
+  taskId: PLAN_TASK_ID,
   title: "Prepare notes",
   priority: "high",
   dueDate: PLAN_DATE,
@@ -134,6 +140,19 @@ describe("daily plan database queries", () => {
     expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
     expect(mocks.sqlClient.mock.calls[1]).toContain(PLAN_TASK_ID);
     expect(mocks.sqlClient.mock.calls[1]).toContain(USER_ID);
+    const planLockQuery = mocks.sqlClient.mock.calls[0]?.[0];
+    const addQuery = mocks.sqlClient.mock.calls[1]?.[0];
+    expect(
+      Array.isArray(planLockQuery) ? planLockQuery.join("") : "",
+    ).toContain("FOR UPDATE");
+    expect(Array.isArray(addQuery) ? addQuery.join("") : "").toContain(
+      "FOR UPDATE",
+    );
+    const addQueryText = Array.isArray(addQuery) ? addQuery.join("") : "";
+    expect(addQueryText).toContain("status IN ('open', 'in_progress')");
+    expect(addQueryText).toContain(
+      "ON CONFLICT (daily_plan_id, task_id) DO NOTHING",
+    );
   });
 
   it("returns null when the plan task already exists or no plan is available", async () => {
@@ -145,29 +164,179 @@ describe("daily plan database queries", () => {
   });
 
   it("completes a plan entry atomically using the owner, date, and entry ID", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([
+      [{ id: PLAN_ID }],
+      [{ id: PLAN_TASK_ID }],
+    ]);
+
     const result = await completeDailyPlanTaskForUser(
       USER_ID,
       PLAN_DATE,
       PLAN_TASK_ID,
     );
-    const [queryStrings, ...parameters] = mocks.sqlClient.mock.calls[0] ?? [];
+    const [queryStrings, ...parameters] = mocks.sqlClient.mock.calls[1] ?? [];
     const queryText = Array.isArray(queryStrings) ? queryStrings.join("") : "";
 
     expect(result).toBe(true);
     expect(parameters).toContain(USER_ID);
     expect(parameters).toContain(PLAN_DATE);
     expect(parameters).toContain(PLAN_TASK_ID);
-    expect(queryText).toContain("FOR UPDATE OF daily_plan_tasks, tasks");
+    expect(queryText).toContain("FOR UPDATE OF tasks");
     expect(queryText).toContain("UPDATE tasks");
     expect(queryText).toContain("UPDATE daily_plan_tasks");
     expect(queryText).toContain("UPDATE daily_plans");
+    const lockQuery = mocks.sqlClient.mock.calls[0]?.[0];
+    expect(Array.isArray(lockQuery) ? lockQuery.join("") : "").toContain(
+      "FOR UPDATE",
+    );
+    expect(mocks.sqlClientTransaction).toHaveBeenCalledOnce();
   });
 
   it("returns false when the scoped plan task no longer exists", async () => {
-    mocks.sqlClient.mockResolvedValueOnce([]);
+    mocks.sqlClientTransaction.mockResolvedValueOnce([[{ id: PLAN_ID }], []]);
 
     await expect(
       completeDailyPlanTaskForUser(USER_ID, PLAN_DATE, PLAN_TASK_ID),
     ).resolves.toBe(false);
+  });
+
+  it("creates a plan idempotently for an owner and date", async () => {
+    mocks.sqlClient.mockResolvedValueOnce([{ id: PLAN_ID }]);
+
+    await expect(createDailyPlanForUser(USER_ID, PLAN_DATE)).resolves.toBe(
+      true,
+    );
+
+    const query = mocks.sqlClient.mock.calls[0]?.[0];
+    const queryText = Array.isArray(query) ? query.join("") : "";
+    expect(queryText).toContain("ON CONFLICT (user_id, plan_date)");
+    expect(queryText).toContain("available_minutes");
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+  });
+
+  it("lists only unplanned active tasks scoped to the owner and date", async () => {
+    mocks.sqlClient.mockResolvedValueOnce([
+      {
+        id: PLAN_TASK_ID,
+        title: "Prepare notes",
+        priority: "high",
+        status: "open",
+        dueDate: PLAN_DATE,
+        estimatedDuration: 30,
+      },
+    ]);
+
+    const result = await listAvailableDailyPlanTasksForUser(USER_ID, PLAN_DATE);
+
+    expect(result).toHaveLength(1);
+    const query = mocks.sqlClient.mock.calls[0]?.[0];
+    const queryText = Array.isArray(query) ? query.join("") : "";
+    expect(queryText).toContain("tasks.user_id");
+    expect(queryText).toContain("tasks.status IN ('open', 'in_progress')");
+    expect(queryText).toContain("NOT EXISTS");
+    expect(queryText).toContain("daily_plans.plan_date");
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+  });
+
+  it("removes a plan link without deleting its original task", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([
+      [{ id: PLAN_ID }],
+      [{ id: PLAN_TASK_ID }],
+    ]);
+
+    await expect(
+      removeDailyPlanTaskForUser(USER_ID, PLAN_DATE, PLAN_TASK_ID),
+    ).resolves.toBe(true);
+
+    const removalQuery = mocks.sqlClient.mock.calls[1]?.[0];
+    const queryText = Array.isArray(removalQuery) ? removalQuery.join("") : "";
+    expect(queryText).toContain("DELETE FROM daily_plan_tasks");
+    expect(queryText).not.toContain("DELETE FROM tasks");
+    expect(queryText).toContain("daily_plans.plan_date");
+    expect(queryText).toContain("daily_plan_tasks.user_id");
+    expect(mocks.sqlClientTransaction).toHaveBeenCalledOnce();
+  });
+
+  it("rejects removing a missing or foreign plan link", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([[{ id: PLAN_ID }], []]);
+
+    await expect(
+      removeDailyPlanTaskForUser(USER_ID, PLAN_DATE, PLAN_TASK_ID),
+    ).resolves.toBe(false);
+  });
+
+  it("reorders the exact current membership in a locked transaction", async () => {
+    const secondPlanTaskId = "d9428888-b0c6-4e31-8c5f-434db9f8ac3f";
+    const orderedIds = [secondPlanTaskId, PLAN_TASK_ID];
+    mocks.sqlClientTransaction.mockResolvedValueOnce([
+      [{ id: PLAN_ID }],
+      [{ id: PLAN_TASK_ID }, { id: secondPlanTaskId }],
+      [{ id: secondPlanTaskId }, { id: PLAN_TASK_ID }],
+    ]);
+
+    await expect(
+      reorderDailyPlanTasksForUser(USER_ID, PLAN_DATE, orderedIds),
+    ).resolves.toBe(true);
+
+    expect(mocks.sqlClientTransaction).toHaveBeenCalledOnce();
+    expect(mocks.sqlClient.mock.calls).toHaveLength(3);
+    const lockQuery = mocks.sqlClient.mock.calls[0]?.[0];
+    const shiftQuery = mocks.sqlClient.mock.calls[1]?.[0];
+    const reorderQuery = mocks.sqlClient.mock.calls[2]?.[0];
+    expect(Array.isArray(lockQuery) ? lockQuery.join("") : "").toContain(
+      "FOR UPDATE",
+    );
+    expect(Array.isArray(shiftQuery) ? shiftQuery.join("") : "").toContain(
+      "position_offset",
+    );
+    const reorderText = Array.isArray(reorderQuery)
+      ? reorderQuery.join("")
+      : "";
+    expect(reorderText).toContain("WITH ORDINALITY");
+    expect(reorderText).toContain("UPDATE daily_plan_tasks");
+    expect(reorderText).toContain("UPDATE daily_plans");
+    expect(mocks.sqlClient.mock.calls[1]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[1]).toContain(PLAN_DATE);
+  });
+
+  it("rejects a stale task order after membership changes", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([
+      [{ id: PLAN_ID }],
+      [{ id: PLAN_TASK_ID }],
+      [],
+    ]);
+
+    await expect(
+      reorderDailyPlanTasksForUser(USER_ID, PLAN_DATE, [
+        PLAN_TASK_ID,
+        "d9428888-b0c6-4e31-8c5f-434db9f8ac3f",
+      ]),
+    ).resolves.toBe(false);
+  });
+
+  it("confirms only a non-empty owner's plan", async () => {
+    mocks.sqlClientTransaction.mockResolvedValueOnce([
+      [{ id: PLAN_ID }],
+      [{ id: PLAN_ID }],
+    ]);
+
+    await expect(confirmDailyPlanForUser(USER_ID, PLAN_DATE)).resolves.toBe(
+      true,
+    );
+
+    const lockQuery = mocks.sqlClient.mock.calls[0]?.[0];
+    const query = mocks.sqlClient.mock.calls[1]?.[0];
+    expect(Array.isArray(lockQuery) ? lockQuery.join("") : "").toContain(
+      "FOR UPDATE",
+    );
+    const queryText = Array.isArray(query) ? query.join("") : "";
+    expect(queryText).toContain("confirmed_at = now()");
+    expect(queryText).toContain("daily_plan_tasks");
+    expect(queryText).toContain("daily_plans.user_id");
+    expect(mocks.sqlClient.mock.calls[0]).toContain(USER_ID);
+    expect(mocks.sqlClient.mock.calls[0]).toContain(PLAN_DATE);
+    expect(mocks.sqlClientTransaction).toHaveBeenCalledOnce();
   });
 });

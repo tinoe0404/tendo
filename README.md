@@ -7,7 +7,7 @@ This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
 creation, editing, completion, reopening, permanent deletion, an active inbox,
 completed-task history, inbox search, filters and sorting, and the Today view
-of an existing daily plan with deterministic task recommendations.
+with deterministic recommendations and user-managed daily plans.
 
 ## Technology stack
 
@@ -84,7 +84,7 @@ src/
 │   ├── auth/        # Authentication forms and presentation
 │   ├── dashboard/   # User-scoped task counts, progress, and active preview
 │   ├── tasks/       # Task creation, editing, lifecycle controls, and lists
-│   ├── today/       # Daily plan progress and planned task interactions
+│   ├── today/       # Daily plan management and task interactions
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
@@ -95,8 +95,8 @@ src/
 
 Authentication routes are functional. The dashboard is protected and uses
 user-scoped task queries for active and completed counts, overall completion
-progress, and a short active-task preview. The Today page displays tasks from
-an existing daily plan and derives its counts from those task records. Tasks
+progress, and a short active-task preview. The Today page manages tasks in a
+user-confirmed daily plan and derives its counts from those task records. Tasks
 can be created, edited, completed, reopened, and permanently deleted. The
 active inbox supports title/description search, combined priority and due-date
 filters, deterministic sorting, and UTC-based due-date categories.
@@ -110,9 +110,10 @@ navigation bar.
 
 The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
 `/completed`. `/tasks` provides task creation and the active task inbox;
-`/today` displays the authenticated user's local-date plan and allows planned
-tasks to be completed, with rule-based suggestions that users may add to an
-existing plan or dismiss for the current page view; `/completed` preserves
+`/today` displays the authenticated user's local-date plan. Users can create
+the plan, add active inbox or recommended tasks, remove or reorder plan entries,
+confirm or update confirmation, and complete planned tasks. Rule-based
+suggestions can be dismissed for the current page view; `/completed` preserves
 completed tasks and allows reopening them. Upcoming remains a placeholder for
 later planning features.
 Password settings remain available at `/settings/password`.

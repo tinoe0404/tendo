@@ -135,6 +135,10 @@ export const dailyPlans = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     planDate: date("plan_date", { mode: "string" }).notNull(),
     availableMinutes: integer("available_minutes").notNull(),
+    confirmedAt: timestamp("confirmed_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

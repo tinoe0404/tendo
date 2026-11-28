@@ -89,11 +89,29 @@ time first, then task ID. The numeric score is not presented as a productivity
 metric.
 
 Dismissal is temporary for the current page view. Adding a recommendation
-creates only a `daily_plan_tasks` link on an existing plan; it never creates or
-duplicates a task or plan. The existing plan row is locked while choosing the
-next position, and the unique plan/task index prevents duplicate links. If no
-plan exists, adding is unavailable; plan creation and broader plan management
-remain out of scope.
+creates only a `daily_plan_tasks` link; it never creates or duplicates a task.
+The existing plan row is locked while choosing the next position, and the
+unique plan/task index prevents duplicate links.
+
+## Daily plan management
+
+The Today page creates one plan per authenticated user and local date using the
+existing `(user_id, plan_date)` unique index. New plans start with
+`available_minutes = 0`; workload configuration and capacity calculations
+remain out of scope. The `confirmed_at` timestamp records explicit user
+confirmation. Adding, removing, or reordering tasks preserves the same plan
+record and its confirmation timestamp; users can explicitly update the
+confirmation.
+
+Plan membership always references an existing task ID. Add operations lock the
+plan and active task, and reject completed, cancelled, deleted, foreign, or
+already-planned tasks. Removal deletes only the join row, never the task.
+Reordering locks the plan, verifies the submitted membership still matches the
+database, shifts positions within a transaction to avoid the unique position
+index, and writes the new zero-based order. Plan mutations are scoped to the
+authenticated user and date. The existing composite foreign keys continue to
+enforce ownership if a task is deleted; its plan link is removed by the
+database cascade.
 
 All foreign keys cascade on parent deletion. The join table includes an
 additional `user_id` so composite foreign keys can enforce that a plan and its
@@ -112,6 +130,7 @@ introduce an explicit retention model in a separate reviewed migration.
   Changing these values later requires a database migration.
 - `due_date` and `plan_date` are date-only values. Other timestamps use
   `timestamp with time zone`.
+- `daily_plans.confirmed_at` is nullable until the user confirms a plan.
 - `description`, `due_date`, `estimated_duration`, and `completed_at` are
   nullable. Estimates and plan positions must be positive/nonnegative
   respectively; available minutes and positions may be zero.

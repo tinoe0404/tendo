@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   addDailyPlanTaskSchema,
+  confirmDailyPlanSchema,
   completeDailyPlanTaskSchema,
   dailyPlanDateSchema,
+  removeDailyPlanTaskSchema,
+  reorderDailyPlanTasksSchema,
 } from "./daily-plan";
 
 describe("daily plan schemas", () => {
@@ -40,5 +43,34 @@ describe("daily plan schemas", () => {
         taskId: "not-a-uuid",
       }).success,
     ).toBe(false);
+  });
+
+  it("validates plan removal, unique ordering, and confirmation inputs", () => {
+    const planTaskIds = [
+      "2f1e8c17-9478-4690-8eba-3bcc9ebd0eb4",
+      "d9428888-b0c6-4e31-8c5f-434db9f8ac3f",
+    ];
+
+    expect(
+      removeDailyPlanTaskSchema.safeParse({
+        planDate: "2026-11-28",
+        planTaskId: planTaskIds[0],
+      }).success,
+    ).toBe(true);
+    expect(
+      reorderDailyPlanTasksSchema.safeParse({
+        planDate: "2026-11-28",
+        planTaskIds,
+      }).success,
+    ).toBe(true);
+    expect(
+      reorderDailyPlanTasksSchema.safeParse({
+        planDate: "2026-11-28",
+        planTaskIds: [planTaskIds[0], planTaskIds[0]],
+      }).success,
+    ).toBe(false);
+    expect(
+      confirmDailyPlanSchema.safeParse({ planDate: "2026-11-28" }).success,
+    ).toBe(true);
   });
 });

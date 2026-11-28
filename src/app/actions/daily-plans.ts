@@ -4,13 +4,21 @@ import { getCurrentSession } from "@/auth/session";
 import {
   addTaskToDailyPlanForUser,
   completeDailyPlanTaskForUser,
+  confirmDailyPlanForUser,
+  createDailyPlanForUser,
   getDailyPlanForUser,
+  listAvailableDailyPlanTasksForUser,
+  removeDailyPlanTaskForUser,
+  reorderDailyPlanTasksForUser,
 } from "@/db/queries/daily-plans";
 import { listRecommendationCandidatesForUser } from "@/db/queries/recommendations";
 import {
   addDailyPlanTaskSchema,
+  confirmDailyPlanSchema,
   completeDailyPlanTaskSchema,
   dailyPlanDateSchema,
+  removeDailyPlanTaskSchema,
+  reorderDailyPlanTasksSchema,
 } from "@/schemas/daily-plan";
 import { logTaskFailure } from "@/tasks/log";
 import { recommendTasks } from "@/planning/recommendations";
@@ -20,6 +28,9 @@ type TodayPlanResult =
       ok: true;
       plan: Awaited<ReturnType<typeof getDailyPlanForUser>>;
       recommendations: ReturnType<typeof recommendTasks>;
+      availableTasks: Awaited<
+        ReturnType<typeof listAvailableDailyPlanTasksForUser>
+      >;
     }
   | { ok: false; error: string };
 
@@ -44,15 +55,17 @@ export async function getTodayPlanAction(
       return { ok: false, error: "Sign in to view your daily plan." };
     }
 
-    const [plan, candidates] = await Promise.all([
+    const [plan, candidates, availableTasks] = await Promise.all([
       getDailyPlanForUser(session.user.id, parsedDate.data),
       listRecommendationCandidatesForUser(session.user.id, parsedDate.data),
+      listAvailableDailyPlanTasksForUser(session.user.id, parsedDate.data),
     ]);
 
     return {
       ok: true,
       plan,
       recommendations: recommendTasks(candidates, parsedDate.data),
+      availableTasks,
     };
   } catch (error) {
     logTaskFailure("today-plan", error);
@@ -63,16 +76,57 @@ export async function getTodayPlanAction(
   }
 }
 
-export async function addTodayRecommendationAction(input: {
-  planDate: string;
-  taskId: string;
-}): Promise<AddDailyPlanTaskResult> {
+export async function createTodayPlanAction(
+  planDate: string,
+): Promise<DailyPlanMutationResult> {
+  const parsedDate = dailyPlanDateSchema.safeParse(planDate);
+
+  if (!parsedDate.success) {
+    return { ok: false, error: "The date is invalid. Please try again." };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to create a daily plan." };
+    }
+
+    const created = await createDailyPlanForUser(
+      session.user.id,
+      parsedDate.data,
+    );
+
+    if (!created) {
+      return {
+        ok: false,
+        error: "Today's plan couldn't be created. Please try again.",
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("today-plan-create", error);
+    return {
+      ok: false,
+      error: "Today's plan couldn't be created. Please try again.",
+    };
+  }
+}
+
+async function addTaskToTodayPlanAction(
+  input: {
+    planDate: string;
+    taskId: string;
+  },
+  actor: string,
+): Promise<AddDailyPlanTaskResult> {
   const parsed = addDailyPlanTaskSchema.safeParse(input);
 
   if (!parsed.success) {
     return {
       ok: false,
-      error: "This recommendation is no longer available.",
+      error: "This task is no longer available to add to today's plan.",
     };
   }
 
@@ -80,7 +134,7 @@ export async function addTodayRecommendationAction(input: {
     const session = await getCurrentSession();
 
     if (!session) {
-      return { ok: false, error: "Sign in to add a recommendation." };
+      return { ok: false, error: "Sign in to update your daily plan." };
     }
 
     const planTaskId = await addTaskToDailyPlanForUser(
@@ -93,16 +147,155 @@ export async function addTodayRecommendationAction(input: {
       return {
         ok: false,
         error:
-          "This task couldn't be added. Today's plan may be unavailable or the task may already be planned.",
+          "This task couldn't be added. The plan may be unavailable, or the task may already be planned or inactive.",
       };
     }
 
     return { ok: true, planTaskId };
   } catch (error) {
-    logTaskFailure("today-recommendation-add", error);
+    logTaskFailure(actor, error);
     return {
       ok: false,
       error: "This task couldn't be added to today's plan. Please try again.",
+    };
+  }
+}
+
+export async function addTodayRecommendationAction(input: {
+  planDate: string;
+  taskId: string;
+}): Promise<AddDailyPlanTaskResult> {
+  return addTaskToTodayPlanAction(input, "today-recommendation-add");
+}
+
+export async function addTodayPlanTaskAction(input: {
+  planDate: string;
+  taskId: string;
+}): Promise<AddDailyPlanTaskResult> {
+  return addTaskToTodayPlanAction(input, "today-inbox-add");
+}
+
+export async function removeTodayPlanTaskAction(input: {
+  planDate: string;
+  planTaskId: string;
+}): Promise<DailyPlanMutationResult> {
+  const parsed = removeDailyPlanTaskSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "This planned task is no longer available.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to update your daily plan." };
+    }
+
+    const removed = await removeDailyPlanTaskForUser(
+      session.user.id,
+      parsed.data.planDate,
+      parsed.data.planTaskId,
+    );
+
+    if (!removed) {
+      return {
+        ok: false,
+        error: "This task is no longer part of today's plan.",
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("today-plan-remove", error);
+    return {
+      ok: false,
+      error:
+        "This task couldn't be removed from today's plan. Please try again.",
+    };
+  }
+}
+
+export async function reorderTodayPlanTasksAction(input: {
+  planDate: string;
+  planTaskIds: string[];
+}): Promise<DailyPlanMutationResult> {
+  const parsed = reorderDailyPlanTasksSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "The task order is invalid or out of date. Reload and try again.",
+    };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to update your daily plan." };
+    }
+
+    const reordered = await reorderDailyPlanTasksForUser(
+      session.user.id,
+      parsed.data.planDate,
+      parsed.data.planTaskIds,
+    );
+
+    if (!reordered) {
+      return {
+        ok: false,
+        error: "The plan changed elsewhere. Reload it before reordering.",
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("today-plan-reorder", error);
+    return {
+      ok: false,
+      error: "The task order couldn't be saved. Please try again.",
+    };
+  }
+}
+
+export async function confirmTodayPlanAction(input: {
+  planDate: string;
+}): Promise<DailyPlanMutationResult> {
+  const parsed = confirmDailyPlanSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return { ok: false, error: "The date is invalid. Please try again." };
+  }
+
+  try {
+    const session = await getCurrentSession();
+
+    if (!session) {
+      return { ok: false, error: "Sign in to confirm your daily plan." };
+    }
+
+    const confirmed = await confirmDailyPlanForUser(
+      session.user.id,
+      parsed.data.planDate,
+    );
+
+    if (!confirmed) {
+      return {
+        ok: false,
+        error: "Add at least one task before confirming today's plan.",
+      };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    logTaskFailure("today-plan-confirm", error);
+    return {
+      ok: false,
+      error: "Today's plan couldn't be confirmed. Please try again.",
     };
   }
 }

@@ -1,19 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
-import { CalendarDays, Check, CircleCheck } from "lucide-react";
 import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  Check,
+  CircleCheck,
+} from "lucide-react";
+import {
+  addTodayPlanTaskAction,
   addTodayRecommendationAction,
   completeTodayPlanTaskAction,
+  confirmTodayPlanAction,
+  createTodayPlanAction,
   getTodayPlanAction,
+  removeTodayPlanTaskAction,
+  reorderTodayPlanTasksAction,
 } from "@/app/actions/daily-plans";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { getDailyPlanForUser } from "@/db/queries/daily-plans";
+import type {
+  getDailyPlanForUser,
+  listAvailableDailyPlanTasksForUser,
+} from "@/db/queries/daily-plans";
 import type { TaskRecommendation } from "@/planning/recommendations";
 import {
   formatLocalDateString,
@@ -23,6 +44,111 @@ import {
 
 type TodayPlan = NonNullable<Awaited<ReturnType<typeof getDailyPlanForUser>>>;
 type PlannedTask = TodayPlan["tasks"][number];
+type AvailableTask = Awaited<
+  ReturnType<typeof listAvailableDailyPlanTasksForUser>
+>[number];
+
+function AddTaskFromInbox({
+  planDate,
+  availableTasks,
+  disabled,
+  onAdded,
+}: {
+  planDate: string;
+  availableTasks: AvailableTask[];
+  disabled: boolean;
+  onAdded: (task: AvailableTask, planTaskId: string) => void;
+}) {
+  const [selectedTaskId, setSelectedTaskId] = useState("");
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string>();
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const task = availableTasks.find((item) => item.id === selectedTaskId);
+
+    if (!task) {
+      setError("Choose an active task from your inbox.");
+      return;
+    }
+
+    setError(undefined);
+    startTransition(async () => {
+      try {
+        const result = await addTodayPlanTaskAction({
+          planDate,
+          taskId: task.id,
+        });
+
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+
+        setSelectedTaskId("");
+        onAdded(task, result.planTaskId);
+      } catch {
+        setError(
+          "This task couldn't be added to today's plan. Please try again.",
+        );
+      }
+    });
+  }
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={handleSubmit}
+      aria-label="Add a task from My Tasks"
+    >
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <label className="sr-only" htmlFor="today-inbox-task">
+          Choose an active task
+        </label>
+        <select
+          id="today-inbox-task"
+          className="border-input bg-background focus-visible:ring-ring h-11 min-w-0 flex-1 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:outline-none"
+          value={selectedTaskId}
+          disabled={disabled || pending || availableTasks.length === 0}
+          onChange={(event) => setSelectedTaskId(event.target.value)}
+        >
+          <option value="">
+            {availableTasks.length === 0
+              ? "No active tasks available"
+              : "Choose a task from My Tasks"}
+          </option>
+          {availableTasks.map((task) => (
+            <option key={task.id} value={task.id}>
+              {task.title} · {task.priority}
+              {task.dueDate ? ` · due ${task.dueDate}` : ""}
+              {task.estimatedDuration !== null
+                ? ` · ${task.estimatedDuration} min`
+                : ""}
+            </option>
+          ))}
+        </select>
+        <Button
+          type="submit"
+          variant="outline"
+          className="min-h-11 sm:w-auto"
+          disabled={
+            disabled ||
+            pending ||
+            availableTasks.length === 0 ||
+            !selectedTaskId
+          }
+        >
+          {pending ? "Adding..." : "Add task"}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
 
 function RecommendationRow({
   recommendation,
@@ -168,11 +294,21 @@ function formatDate(dateString: string) {
 function PlannedTaskRow({
   task,
   planDate,
+  position,
+  taskCount,
+  actionsPending,
   onCompleted,
+  onRemoved,
+  onMove,
 }: {
   task: PlannedTask;
   planDate: string;
+  position: number;
+  taskCount: number;
+  actionsPending: boolean;
   onCompleted: (planTaskId: string, title: string) => void;
+  onRemoved: (task: PlannedTask) => void;
+  onMove: (planTaskId: string, direction: -1 | 1) => void;
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
@@ -242,25 +378,58 @@ function PlannedTaskRow({
               </p>
             )}
           </div>
-          <Button
-            type="button"
-            variant={completed ? "secondary" : "outline"}
-            className="min-h-11 w-full sm:w-auto"
-            disabled={completed || pending}
-            aria-label={
-              completed
-                ? `Completed task: ${task.title}`
-                : `Complete task: ${task.title}`
-            }
-            onClick={handleComplete}
-          >
-            {completed ? (
-              <CircleCheck aria-hidden="true" />
-            ) : (
-              <Check aria-hidden="true" />
-            )}
-            {pending ? "Completing..." : completed ? "Completed" : "Complete"}
-          </Button>
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant={completed ? "secondary" : "outline"}
+              className="min-h-11 flex-1 sm:flex-none"
+              disabled={completed || pending || actionsPending}
+              aria-label={
+                completed
+                  ? `Completed task: ${task.title}`
+                  : `Complete task: ${task.title}`
+              }
+              onClick={handleComplete}
+            >
+              {completed ? (
+                <CircleCheck aria-hidden="true" />
+              ) : (
+                <Check aria-hidden="true" />
+              )}
+              {pending ? "Completing..." : completed ? "Completed" : "Complete"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              aria-label={`Move ${task.title} up`}
+              disabled={pending || actionsPending || position === 0}
+              onClick={() => onMove(task.planTaskId, -1)}
+            >
+              <ArrowUp aria-hidden="true" />
+              <span className="sr-only">Move up</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              aria-label={`Move ${task.title} down`}
+              disabled={pending || actionsPending || position === taskCount - 1}
+              onClick={() => onMove(task.planTaskId, 1)}
+            >
+              <ArrowDown aria-hidden="true" />
+              <span className="sr-only">Move down</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 flex-1 sm:flex-none"
+              disabled={pending || actionsPending}
+              onClick={() => onRemoved(task)}
+            >
+              Remove from plan
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </li>
@@ -371,12 +540,15 @@ export function TodayPageClient() {
   const [recommendations, setRecommendations] = useState<TaskRecommendation[]>(
     [],
   );
+  const [availableTasks, setAvailableTasks] = useState<AvailableTask[]>([]);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [mutationError, setMutationError] = useState<string>();
   const [notice, setNotice] = useState("");
+  const [actionsPending, startActionsTransition] = useTransition();
   const currentDate = useRef<string | null>(null);
 
   const loadPlan = useCallback(async (planDate: string) => {
@@ -389,14 +561,17 @@ export function TodayPageClient() {
       if (!result.ok) {
         setPlan(null);
         setRecommendations([]);
+        setAvailableTasks([]);
         setError(result.error);
       } else {
         setPlan(result.plan);
         setRecommendations(result.recommendations);
+        setAvailableTasks(result.availableTasks);
       }
     } catch {
       setPlan(null);
       setRecommendations([]);
+      setAvailableTasks([]);
       setError("Your daily plan couldn't be loaded. Please try again.");
     } finally {
       setLoading(false);
@@ -447,6 +622,7 @@ export function TodayPageClient() {
   function handleAdded(recommendation: TaskRecommendation, planTaskId: string) {
     const plannedTask: PlannedTask = {
       planTaskId,
+      taskId: recommendation.taskId,
       title: recommendation.title,
       priority: recommendation.priority,
       dueDate: recommendation.dueDate,
@@ -459,10 +635,176 @@ export function TodayPageClient() {
         ? { ...currentPlan, tasks: [...currentPlan.tasks, plannedTask] }
         : currentPlan,
     );
+    setAvailableTasks((current) =>
+      current.filter((task) => task.id !== recommendation.taskId),
+    );
     setRecommendations((current) =>
       current.filter((item) => item.taskId !== recommendation.taskId),
     );
     setNotice(`Added to today's plan: ${recommendation.title}.`);
+  }
+
+  function handleInboxTaskAdded(task: AvailableTask, planTaskId: string) {
+    const plannedTask: PlannedTask = {
+      planTaskId,
+      taskId: task.id,
+      title: task.title,
+      priority: task.priority,
+      dueDate: task.dueDate,
+      estimatedDuration: task.estimatedDuration,
+      status: task.status,
+    };
+
+    setPlan((currentPlan) =>
+      currentPlan
+        ? { ...currentPlan, tasks: [...currentPlan.tasks, plannedTask] }
+        : currentPlan,
+    );
+    setAvailableTasks((current) =>
+      current.filter((item) => item.id !== task.id),
+    );
+    setRecommendations((current) =>
+      current.filter((recommendation) => recommendation.taskId !== task.id),
+    );
+    setNotice(`Added to today's plan: ${task.title}.`);
+  }
+
+  function handleCreatePlan() {
+    if (!todayDate) {
+      return;
+    }
+
+    setMutationError(undefined);
+    startActionsTransition(async () => {
+      try {
+        const result = await createTodayPlanAction(todayDate);
+
+        if (!result.ok) {
+          setMutationError(result.error);
+          return;
+        }
+
+        await loadPlan(todayDate);
+        setNotice("Today's plan is ready.");
+      } catch {
+        setMutationError("Today's plan couldn't be created. Please try again.");
+      }
+    });
+  }
+
+  function handleRemoved(task: PlannedTask) {
+    if (!todayDate) {
+      return;
+    }
+
+    setMutationError(undefined);
+    startActionsTransition(async () => {
+      try {
+        const result = await removeTodayPlanTaskAction({
+          planDate: todayDate,
+          planTaskId: task.planTaskId,
+        });
+
+        if (!result.ok) {
+          setMutationError(result.error);
+          return;
+        }
+
+        setPlan((currentPlan) =>
+          currentPlan
+            ? {
+                ...currentPlan,
+                tasks: currentPlan.tasks.filter(
+                  (item) => item.planTaskId !== task.planTaskId,
+                ),
+              }
+            : currentPlan,
+        );
+        setNotice(`Removed from today's plan: ${task.title}.`);
+        await loadPlan(todayDate);
+      } catch {
+        setMutationError(
+          "This task couldn't be removed from today's plan. Please try again.",
+        );
+      }
+    });
+  }
+
+  function handleMoveTask(planTaskId: string, direction: -1 | 1) {
+    if (!todayDate || !plan) {
+      return;
+    }
+
+    const currentIndex = plan.tasks.findIndex(
+      (task) => task.planTaskId === planTaskId,
+    );
+    const nextIndex = currentIndex + direction;
+
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= plan.tasks.length) {
+      return;
+    }
+
+    const orderedTasks = [...plan.tasks];
+    const currentTask = orderedTasks[currentIndex];
+    const nextTask = orderedTasks[nextIndex];
+
+    if (!currentTask || !nextTask) {
+      return;
+    }
+
+    orderedTasks[currentIndex] = nextTask;
+    orderedTasks[nextIndex] = currentTask;
+    const planTaskIds = orderedTasks.map((task) => task.planTaskId);
+    setMutationError(undefined);
+    startActionsTransition(async () => {
+      try {
+        const result = await reorderTodayPlanTasksAction({
+          planDate: todayDate,
+          planTaskIds,
+        });
+
+        if (!result.ok) {
+          setMutationError(result.error);
+          return;
+        }
+
+        setPlan((currentPlan) =>
+          currentPlan ? { ...currentPlan, tasks: orderedTasks } : currentPlan,
+        );
+        setNotice("Task order saved.");
+      } catch {
+        setMutationError("The task order couldn't be saved. Please try again.");
+      }
+    });
+  }
+
+  function handleConfirmPlan() {
+    if (!todayDate) {
+      return;
+    }
+
+    setMutationError(undefined);
+    startActionsTransition(async () => {
+      try {
+        const result = await confirmTodayPlanAction({ planDate: todayDate });
+
+        if (!result.ok) {
+          setMutationError(result.error);
+          return;
+        }
+
+        await loadPlan(todayDate);
+        setNotice(
+          plan?.confirmedAt
+            ? "Your confirmed plan has been updated."
+            : "Today's plan is confirmed.",
+        );
+      } catch {
+        setMutationError(
+          "Today's plan couldn't be confirmed. Please try again.",
+        );
+      }
+    });
   }
 
   function handleDismiss(recommendation: TaskRecommendation) {
@@ -489,6 +831,62 @@ export function TodayPageClient() {
       </header>
 
       <Overview plan={plan} unavailable={loading || Boolean(error)} />
+
+      {plan && !loading && !error && (
+        <Card>
+          <CardContent className="space-y-4 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <h2 className="font-semibold">Daily plan status</h2>
+                <p className="text-muted-foreground text-sm">
+                  {plan.confirmedAt
+                    ? "Confirmed. Changes are saved immediately and keep the plan."
+                    : "Review your selected tasks, then confirm when ready."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={plan.confirmedAt ? "success" : "secondary"}>
+                  {plan.confirmedAt ? "Confirmed" : "Not confirmed"}
+                </Badge>
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  disabled={actionsPending || plan.tasks.length === 0}
+                  onClick={handleConfirmPlan}
+                >
+                  {actionsPending
+                    ? "Saving..."
+                    : plan.confirmedAt
+                      ? "Update confirmed plan"
+                      : "Confirm plan"}
+                </Button>
+              </div>
+            </div>
+            {plan.confirmedAt && (
+              <p className="text-muted-foreground text-xs">
+                Confirmed{" "}
+                <time dateTime={plan.confirmedAt.toISOString()}>
+                  {new Intl.DateTimeFormat(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(plan.confirmedAt)}
+                </time>
+              </p>
+            )}
+            <AddTaskFromInbox
+              planDate={todayDate ?? ""}
+              availableTasks={availableTasks}
+              disabled={actionsPending || !todayDate}
+              onAdded={handleInboxTaskAdded}
+            />
+            {mutationError && (
+              <p role="alert" className="text-destructive text-sm">
+                {mutationError}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <section aria-labelledby="planned-tasks-heading" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -555,15 +953,26 @@ export function TodayPageClient() {
           <Card>
             <EmptyState
               title="No daily plan yet"
-              description="There isn't a plan for today. Start by reviewing your active tasks; daily planning will be available here."
+              description="Create today's plan, then choose tasks from your inbox or recommendations. Nothing is added or confirmed automatically."
               icon={<CalendarDays />}
               action={
-                <Link
-                  href="/tasks"
-                  className={buttonVariants({ variant: "outline" })}
-                >
-                  Review My Tasks
-                </Link>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={actionsPending || !todayDate}
+                    onClick={handleCreatePlan}
+                  >
+                    {actionsPending ? "Creating..." : "Create today's plan"}
+                  </Button>
+                  <Link
+                    href="/tasks"
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Review My Tasks
+                  </Link>
+                </div>
               }
             />
           </Card>
@@ -585,15 +994,25 @@ export function TodayPageClient() {
           </Card>
         ) : (
           <ul className="space-y-3" aria-label="Today's planned tasks">
-            {plan.tasks.map((task) => (
+            {plan.tasks.map((task, position) => (
               <PlannedTaskRow
                 key={task.planTaskId}
                 task={task}
                 planDate={todayDate ?? ""}
+                position={position}
+                taskCount={plan.tasks.length}
+                actionsPending={actionsPending}
                 onCompleted={handleCompleted}
+                onRemoved={handleRemoved}
+                onMove={handleMoveTask}
               />
             ))}
           </ul>
+        )}
+        {mutationError && !plan && (
+          <p role="alert" className="text-destructive text-sm">
+            {mutationError}
+          </p>
         )}
         <p role="status" aria-live="polite" className="text-success text-sm">
           {notice}

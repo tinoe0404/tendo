@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { ApplicationShell } from "@/components/app/application-shell";
 
@@ -10,6 +11,7 @@ export default async function ProtectedLayout({
 }: {
   children: ReactNode;
 }) {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {
