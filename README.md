@@ -6,8 +6,8 @@ Tendo is a personal task management application built around one principle:
 This repository contains the project foundation, database infrastructure,
 custom authentication, the authenticated dashboard interface, and task
 creation, editing, completion, reopening, permanent deletion, an active inbox,
-completed-task history, and inbox search, filters, and sorting. Daily planning
-is not implemented yet.
+completed-task history, inbox search, filters and sorting, and the Today view
+of an existing daily plan.
 
 ## Technology stack
 
@@ -18,7 +18,7 @@ is not implemented yet.
 - [Neon](https://neon.tech/) PostgreSQL with [Drizzle ORM](https://orm.drizzle.team/)
 - [Zod](https://zod.dev/) for shared schema validation
 - [Argon2id](https://github.com/ranisalt/node-argon2) password hashing
-- [Vitest](https://vitest.dev/) for authentication and task-workflow tests
+- [Vitest](https://vitest.dev/) for authentication, task, and daily-plan tests
 - [ESLint](https://eslint.org/) and [Prettier](https://prettier.io/)
 - npm
 
@@ -84,6 +84,7 @@ src/
 │   ├── auth/        # Authentication forms and presentation
 │   ├── dashboard/   # User-scoped task counts, progress, and active preview
 │   ├── tasks/       # Task creation, editing, lifecycle controls, and lists
+│   ├── today/       # Daily plan progress and planned task interactions
 │   └── ui/          # Reusable shadcn/ui components
 ├── db/              # Neon client, schema, migrations, and query modules
 ├── lib/             # Shared utilities and environment configuration
@@ -91,12 +92,13 @@ src/
 └── types/           # Shared TypeScript types
 ```
 
-Authentication routes are functional. The dashboard is protected and uses user-scoped task queries for active and
-completed counts, overall completion progress, and a short active-task
-preview. Daily-plan metrics are not reported until daily planning exists.
-Tasks can be created, edited, completed, reopened, and permanently deleted.
-The active inbox supports title/description search, combined priority and due
-date filters, deterministic sorting, and UTC-based due-date categories.
+Authentication routes are functional. The dashboard is protected and uses
+user-scoped task queries for active and completed counts, overall completion
+progress, and a short active-task preview. The Today page displays tasks from
+an existing daily plan and derives its counts from those task records. Tasks
+can be created, edited, completed, reopened, and permanently deleted. The
+active inbox supports title/description search, combined priority and due-date
+filters, deterministic sorting, and UTC-based due-date categories.
 
 ## Authenticated application
 
@@ -107,8 +109,9 @@ navigation bar.
 
 The primary destinations are `/dashboard`, `/tasks`, `/today`, `/upcoming`, and
 `/completed`. `/tasks` provides task creation and the active task inbox;
-`/completed` preserves completed tasks and allows reopening them. Today and
-Upcoming remain placeholders for later planning features.
+`/today` displays the authenticated user's local-date plan and allows planned
+tasks to be completed; `/completed` preserves completed tasks and allows
+reopening them. Upcoming remains a placeholder for later planning features.
 Password settings remain available at `/settings/password`.
 
 Task counts and previews are fetched server-side for the authenticated user.
@@ -116,7 +119,9 @@ Completion updates the original task's status and timestamps; completed tasks
 are excluded from active work and remain available in `/completed`.
 The inbox applies search, filters, and sorting in the user-scoped database
 query. Due-date categories use UTC until user time-zone preferences are added;
-see [DATABASE.md](./DATABASE.md) for the implications.
+see [DATABASE.md](./DATABASE.md) for the implications. The Today page uses the
+browser's local calendar date, validated and used only in server-side,
+user-scoped daily-plan queries.
 
 ## Design system
 

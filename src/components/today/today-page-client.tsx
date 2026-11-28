@@ -1,0 +1,446 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { CalendarDays, Check, CircleCheck } from "lucide-react";
+import {
+  completeTodayPlanTaskAction,
+  getTodayPlanAction,
+} from "@/app/actions/daily-plans";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { getDailyPlanForUser } from "@/db/queries/daily-plans";
+import {
+  formatLocalDateString,
+  getDueDateCategory,
+  getLocalDateString,
+} from "@/tasks/dates";
+
+type TodayPlan = NonNullable<Awaited<ReturnType<typeof getDailyPlanForUser>>>;
+type PlannedTask = TodayPlan["tasks"][number];
+
+function formatDueDate(dueDate: string, todayDate: string) {
+  const category = getDueDateCategory(dueDate, todayDate);
+
+  if (category === "overdue") {
+    return `Overdue · ${formatDate(dueDate)}`;
+  }
+
+  if (category === "today") {
+    return "Due today";
+  }
+
+  if (category === "tomorrow") {
+    return "Due tomorrow";
+  }
+
+  return `Due ${formatDate(dueDate)}`;
+}
+
+function formatDate(dateString: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(`${dateString}T00:00:00.000Z`));
+}
+
+function PlannedTaskRow({
+  task,
+  planDate,
+  onCompleted,
+}: {
+  task: PlannedTask;
+  planDate: string;
+  onCompleted: (planTaskId: string, title: string) => void;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string>();
+  const completed = task.status === "completed";
+
+  function handleComplete() {
+    setError(undefined);
+    startTransition(async () => {
+      try {
+        const result = await completeTodayPlanTaskAction({
+          planDate,
+          planTaskId: task.planTaskId,
+        });
+
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+
+        onCompleted(task.planTaskId, task.title);
+      } catch {
+        setError("That task couldn't be completed. Please try again.");
+      }
+    });
+  }
+
+  return (
+    <li>
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="min-w-0 space-y-2">
+            <h3
+              className={
+                completed
+                  ? "text-muted-foreground font-medium break-words line-through"
+                  : "font-medium break-words"
+              }
+            >
+              {task.title}
+            </h3>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Badge
+                variant={
+                  task.priority === "high"
+                    ? "destructive"
+                    : task.priority === "medium"
+                      ? "warning"
+                      : "secondary"
+                }
+              >
+                {task.priority}
+              </Badge>
+              {task.dueDate && (
+                <span className="text-muted-foreground text-xs">
+                  {formatDueDate(task.dueDate, planDate)}
+                </span>
+              )}
+              {task.estimatedDuration !== null && (
+                <span className="text-muted-foreground text-xs">
+                  {task.estimatedDuration} min
+                </span>
+              )}
+            </div>
+            {error && (
+              <p role="alert" className="text-destructive text-sm">
+                {error}
+              </p>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant={completed ? "secondary" : "outline"}
+            className="min-h-11 w-full sm:w-auto"
+            disabled={completed || pending}
+            aria-label={
+              completed
+                ? `Completed task: ${task.title}`
+                : `Complete task: ${task.title}`
+            }
+            onClick={handleComplete}
+          >
+            {completed ? (
+              <CircleCheck aria-hidden="true" />
+            ) : (
+              <Check aria-hidden="true" />
+            )}
+            {pending ? "Completing..." : completed ? "Completed" : "Complete"}
+          </Button>
+        </CardContent>
+      </Card>
+    </li>
+  );
+}
+
+function Overview({
+  plan,
+  unavailable,
+}: {
+  plan: TodayPlan | null;
+  unavailable: boolean;
+}) {
+  const planned = unavailable ? null : (plan?.tasks.length ?? 0);
+  const completed = unavailable
+    ? null
+    : (plan?.tasks.filter((task) => task.status === "completed").length ?? 0);
+  const remaining =
+    planned === null || completed === null ? null : planned - completed;
+  const progress =
+    planned !== null && planned > 0 && completed !== null
+      ? Math.round((completed / planned) * 100)
+      : 0;
+  const counts = [
+    { label: "Planned", value: planned },
+    { label: "Completed", value: completed },
+    { label: "Remaining", value: remaining },
+  ];
+
+  return (
+    <section aria-labelledby="today-overview-heading" className="space-y-4">
+      <h2
+        id="today-overview-heading"
+        className="text-lg font-semibold tracking-tight"
+      >
+        Today at a glance
+      </h2>
+      <div className="grid gap-4 sm:grid-cols-3">
+        {counts.map(({ label, value }) => (
+          <Card key={label} className="min-w-0">
+            <CardHeader>
+              <CardTitle className="text-muted-foreground text-sm font-medium">
+                {label}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p
+                aria-label={
+                  value === null ? `${label} count unavailable` : label
+                }
+                className="text-3xl leading-none font-semibold tracking-tight"
+              >
+                {value ?? "—"}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <Card>
+        <CardContent className="space-y-3 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">Daily progress</h3>
+            <span className="text-muted-foreground text-xs">
+              {planned === null || completed === null
+                ? "Unavailable"
+                : `${progress}%`}
+            </span>
+          </div>
+          <div
+            role={planned === null ? undefined : "progressbar"}
+            aria-label={
+              planned === null ? undefined : "Today's planned task progress"
+            }
+            aria-valuemin={planned === null ? undefined : 0}
+            aria-valuemax={planned === null ? undefined : 100}
+            aria-valuenow={planned === null ? undefined : progress}
+            aria-valuetext={
+              planned === null || completed === null
+                ? undefined
+                : planned === 0
+                  ? "No tasks planned"
+                  : `${completed} of ${planned} tasks completed`
+            }
+            className="bg-muted h-2 w-full overflow-hidden rounded-full"
+          >
+            <div
+              aria-hidden="true"
+              className="bg-primary h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p className="text-muted-foreground text-xs leading-5">
+            {planned === null || completed === null
+              ? "Daily progress is unavailable right now."
+              : planned === 0
+                ? "Add tasks to a daily plan to track today's progress."
+                : `${remaining} ${remaining === 1 ? "task" : "tasks"} remaining.`}
+          </p>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+export function TodayPageClient() {
+  const [todayDate, setTodayDate] = useState<string>();
+  const [plan, setPlan] = useState<TodayPlan | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const currentDate = useRef<string | null>(null);
+
+  const loadPlan = useCallback(async (planDate: string) => {
+    setLoading(true);
+    setError(undefined);
+
+    try {
+      const result = await getTodayPlanAction(planDate);
+
+      if (!result.ok) {
+        setPlan(null);
+        setError(result.error);
+      } else {
+        setPlan(result.plan);
+      }
+    } catch {
+      setPlan(null);
+      setError("Your daily plan couldn't be loaded. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const checkLocalDate = useCallback(() => {
+    const localDate = getLocalDateString();
+
+    if (currentDate.current !== localDate) {
+      currentDate.current = localDate;
+      setTodayDate(localDate);
+      setNotice("");
+      void loadPlan(localDate);
+    }
+  }, [loadPlan]);
+
+  useEffect(() => {
+    checkLocalDate();
+    const timer = window.setInterval(checkLocalDate, 60_000);
+    window.addEventListener("focus", checkLocalDate);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkLocalDate);
+    };
+  }, [checkLocalDate]);
+
+  const plannedCount = plan?.tasks.length ?? 0;
+
+  function handleCompleted(planTaskId: string, title: string) {
+    setPlan((currentPlan) =>
+      currentPlan
+        ? {
+            ...currentPlan,
+            tasks: currentPlan.tasks.map((task) =>
+              task.planTaskId === planTaskId
+                ? { ...task, status: "completed" }
+                : task,
+            ),
+          }
+        : currentPlan,
+    );
+    setNotice(`Task completed: ${title}.`);
+  }
+
+  return (
+    <section className="mx-auto max-w-4xl space-y-8 md:space-y-10">
+      <header className="space-y-2">
+        <h1 className="text-title font-semibold tracking-tight">Today</h1>
+        <p className="text-muted-foreground flex items-center gap-2 text-sm leading-6">
+          <CalendarDays aria-hidden="true" className="size-4 shrink-0" />
+          {todayDate ? (
+            <time dateTime={todayDate}>{formatLocalDateString(todayDate)}</time>
+          ) : (
+            <Skeleton className="h-4 w-48" />
+          )}
+        </p>
+      </header>
+
+      <Overview plan={plan} unavailable={loading || Boolean(error)} />
+
+      <section aria-labelledby="planned-tasks-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="space-y-1">
+            <h2
+              id="planned-tasks-heading"
+              className="text-lg font-semibold tracking-tight"
+            >
+              Planned tasks
+            </h2>
+            {plan && (
+              <p className="text-muted-foreground text-sm">
+                {plannedCount} {plannedCount === 1 ? "task" : "tasks"} in your
+                plan
+              </p>
+            )}
+          </div>
+          {plan && (
+            <p className="text-muted-foreground text-sm">
+              {plan.availableMinutes} available{" "}
+              {plan.availableMinutes === 1 ? "minute" : "minutes"}
+            </p>
+          )}
+        </div>
+
+        {loading ? (
+          <ul
+            aria-busy="true"
+            aria-label="Loading planned tasks"
+            className="space-y-3"
+          >
+            {[0, 1, 2].map((item) => (
+              <li key={item}>
+                <Card>
+                  <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-3">
+                      <Skeleton className="h-5 w-56 max-w-full" />
+                      <Skeleton className="h-5 w-40" />
+                    </div>
+                    <Skeleton className="h-11 w-full sm:w-28" />
+                  </CardContent>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        ) : error ? (
+          <Card>
+            <EmptyState
+              title="Daily plan unavailable"
+              description={error}
+              icon={<CalendarDays />}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => todayDate && void loadPlan(todayDate)}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          </Card>
+        ) : plan === null ? (
+          <Card>
+            <EmptyState
+              title="No daily plan yet"
+              description="There isn't a plan for today. Start by reviewing your active tasks; daily planning will be available here."
+              icon={<CalendarDays />}
+              action={
+                <Link
+                  href="/tasks"
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Review My Tasks
+                </Link>
+              }
+            />
+          </Card>
+        ) : plan.tasks.length === 0 ? (
+          <Card>
+            <EmptyState
+              title="No tasks planned yet"
+              description="Your plan is ready for tasks. Review your active tasks to decide what needs attention."
+              icon={<CalendarDays />}
+              action={
+                <Link
+                  href="/tasks"
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Review My Tasks
+                </Link>
+              }
+            />
+          </Card>
+        ) : (
+          <ul className="space-y-3" aria-label="Today's planned tasks">
+            {plan.tasks.map((task) => (
+              <PlannedTaskRow
+                key={task.planTaskId}
+                task={task}
+                planDate={todayDate ?? ""}
+                onCompleted={handleCompleted}
+              />
+            ))}
+          </ul>
+        )}
+        <p role="status" aria-live="polite" className="text-success text-sm">
+          {notice}
+        </p>
+      </section>
+    </section>
+  );
+}

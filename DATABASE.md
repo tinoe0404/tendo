@@ -51,6 +51,24 @@ UTC midnight may see a due date categorized differently from their local
 calendar day. Dates are displayed using UTC as well; due dates are never
 rewritten by search or filtering.
 
+## Today page
+
+The Today page derives the current calendar date in the browser's local time
+zone, sends that ISO date to a server action, validates it with Zod, and
+retrieves only the authenticated user's matching daily plan. The user ID always
+comes from the server session, not from the browser. The unique
+`daily_plans_user_date_unique_idx` constraint prevents duplicate plans for one
+user and date; viewing the page does not create a plan.
+
+Planned-task rows are read through owner-matched plan/task joins. Skipped plan
+entries and cancelled tasks are excluded. Planned, completed, and remaining
+counts are derived from the returned database records. Completing a task updates
+the task's status and timestamps, its daily-plan entry, and the plan's
+`updated_at` in one PostgreSQL statement. Repeated completion preserves an
+existing completion timestamp. The browser-local date is not persisted as a
+user preference; a different device or browser time zone can therefore show a
+different day's plan.
+
 All foreign keys cascade on parent deletion. The join table includes an
 additional `user_id` so composite foreign keys can enforce that a plan and its
 task belong to the same user. Deleting a task permanently removes its

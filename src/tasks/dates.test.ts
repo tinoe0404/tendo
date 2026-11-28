@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { getDueDateCategory, getUtcDateString, getUtcTomorrow } from "./dates";
+import {
+  formatLocalDateString,
+  getDueDateCategory,
+  getLocalDateString,
+  getUtcDateString,
+  getUtcTomorrow,
+} from "./dates";
 
 describe("task due-date helpers", () => {
   it("derives calendar dates in UTC", () => {
@@ -7,6 +13,16 @@ describe("task due-date helpers", () => {
       "2026-11-28",
     );
     expect(getUtcTomorrow("2026-12-31")).toBe("2027-01-01");
+  });
+
+  it("derives and formats dates in the current local time zone", () => {
+    const localDate = new Date(2026, 10, 28, 23, 45);
+    const expected = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "full",
+    }).format(new Date(2026, 10, 28, 12));
+
+    expect(getLocalDateString(localDate)).toBe("2026-11-28");
+    expect(formatLocalDateString("2026-11-28")).toBe(expected);
   });
 
   it.each([
