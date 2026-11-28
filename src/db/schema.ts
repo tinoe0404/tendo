@@ -26,6 +26,14 @@ export const dailyPlanTaskStatusEnum = pgEnum(
   "daily_plan_task_status",
   dailyPlanTaskStatuses,
 );
+export const notificationChannelEnum = pgEnum("notification_channel", [
+  "browser",
+  "email",
+]);
+export const notificationDeliveryStatusEnum = pgEnum(
+  "notification_delivery_status",
+  ["pending", "sending", "sent", "failed", "cancelled"],
+);
 
 const createdAt = () =>
   timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -231,6 +239,78 @@ export const taskCompletionHistory = pgTable(
       table.userId,
       table.completedAt,
       table.id,
+    ),
+  ],
+);
+
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    browserEnabled: boolean("browser_enabled").notNull().default(false),
+    emailEnabled: boolean("email_enabled").notNull().default(false),
+    dueDateReminders: boolean("due_date_reminders").notNull().default(false),
+    dueDateLeadDays: integer("due_date_lead_days").notNull().default(1),
+    plannedTaskReminders: boolean("planned_task_reminders")
+      .notNull()
+      .default(false),
+    overdueReminders: boolean("overdue_reminders").notNull().default(false),
+    dailyReminderTime: text("daily_reminder_time").notNull().default("09:00"),
+    timeZone: text("time_zone").notNull().default("UTC"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    check(
+      "notification_preferences_due_date_lead_days_check",
+      sql`${table.dueDateLeadDays} in (0, 1, 3)`,
+    ),
+    check(
+      "notification_preferences_daily_reminder_time_check",
+      sql`${table.dailyReminderTime} ~ '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+  ],
+);
+
+export const notificationDeliveries = pgTable(
+  "notification_deliveries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id"),
+    taskTitle: text("task_title").notNull(),
+    message: text("message").notNull(),
+    reminderDate: date("reminder_date", { mode: "string" }).notNull(),
+    scheduledAt: timestamp("scheduled_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    channel: notificationChannelEnum("channel").notNull(),
+    status: notificationDeliveryStatusEnum("status")
+      .notNull()
+      .default("pending"),
+    failureReason: text("failure_reason"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true, mode: "date" }),
+    dedupeKey: text("dedupe_key").notNull(),
+  },
+  (table) => [
+    uniqueIndex("notification_deliveries_dedupe_key_unique_idx").on(
+      table.dedupeKey,
+    ),
+    index("notification_deliveries_user_created_idx").on(
+      table.userId,
+      table.createdAt,
+    ),
+    index("notification_deliveries_pending_idx").on(
+      table.status,
+      table.channel,
+      table.scheduledAt,
     ),
   ],
 );

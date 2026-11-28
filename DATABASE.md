@@ -32,6 +32,14 @@ interactive or long-lived database sessions.
 - **task_completion_history** — immutable task details and timestamp for each
   completion event. Task IDs are retained without a task foreign key so edits,
   reopening, and permanent task deletion do not erase completion records.
+- **notification_preferences** — one authenticated-user-owned record of the
+  notification opt-in, delivery channels, reminder choices, local reminder
+  time, and IANA time zone.
+- **notification_deliveries** — reminder snapshots and per-channel delivery
+  state. The task ID is intentionally not a foreign key, so deleting a task
+  does not erase its notification history. A unique deduplication key prevents
+  the scheduler from creating the same task/channel reminder twice on one local
+  day.
 - **daily_plans** — belongs to a user. A user can have at most one plan per
   calendar date. `available_minutes` cannot be negative.
 - **daily_plan_tasks** — joins a plan to an existing task. A task can be listed
@@ -50,11 +58,11 @@ substring search uses `ILIKE` within the authenticated user's active tasks.
 If task volume grows substantially, measure query plans before considering a
 PostgreSQL trigram index. The inbox currently returns up to 100 matching tasks.
 
-Due-date categories and filters use the UTC calendar day until Tendo has a
-user time-zone preference. Because due dates are date-only values, users near
-UTC midnight may see a due date categorized differently from their local
-calendar day. Dates are displayed using UTC as well; due dates are never
-rewritten by search or filtering.
+Task inbox due-date categories and filters use the UTC calendar day. Because
+due dates are date-only values, users near UTC midnight may see a due date
+categorized differently from their local calendar day. Notifications use the
+separately configured notification time zone; they do not change task inbox
+filtering or rewrite due dates.
 
 ## Today page
 
@@ -128,6 +136,34 @@ plan snapshots and current completion records are backfilled during migration
 from the values available at migration time. Previous edits, deletions, or
 completion events already lost before this migration cannot be reconstructed.
 
+## Notifications
+
+Notification preferences default to disabled. Browser permission is requested
+only from the explicit browser-channel control in Settings. Browser reminders
+are claimed by the authenticated session and only displayed while Tendo is open
+in a browser with permission granted. Email reminders are sent by the
+server-side scheduled route to the registered account email.
+
+Vercel Schedules invokes `/api/notifications/run` every 15 minutes. Its
+`CRON_SECRET` bearer token is checked before any work. The scheduler evaluates
+each user's local date and daily reminder time in their configured IANA time
+zone; `Intl` applies daylight-saving transitions. The 30-minute reminder
+window accommodates Vercel's schedule jitter. Reminders use a unique key per
+user, task, channel, and local day. Completed/deleted tasks and disabled
+preferences are rechecked before delivery. Pending records older than one hour
+are cancelled; interrupted `sending` records are marked failed rather than
+resent, avoiding an uncertain duplicate after an SMTP interruption.
+
+Nodemailer sends through an administrator-configured SMTP relay. An email is
+marked accepted only when the relay accepts the message; generic SMTP does not
+confirm inbox delivery. Failed or unconfigured deliveries are recorded as
+failed and are not automatically retried. Configure `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `EMAIL_FROM` only in
+server-side environment settings. The scheduler also needs a random
+`CRON_SECRET` of at least 16 characters. Vercel Schedules is Beta; the
+15-minute cadence works with Hobby's schedule limit, but a missed/failed run is
+picked up only by a later invocation if its pending records remain eligible.
+
 ## Schema decisions
 
 - Status and priority values are PostgreSQL enums: task priorities are
@@ -162,13 +198,21 @@ file), set `DATABASE_URL` to a PostgreSQL connection string from Neon, and set
 ```env
 DATABASE_URL=postgresql://user:password@host/database?sslmode=require
 AUTH_SECRET=
+CRON_SECRET=
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASSWORD=
+EMAIL_FROM=
 ```
 
 The database URL above is only an example shape; use the actual value from Neon.
-Generate `AUTH_SECRET` with `openssl rand -base64 32`. Do not commit
-`.env.local` or expose either variable with a `NEXT_PUBLIC_` prefix. The
-database client validates the PostgreSQL URL and is imported only by
-server-side code.
+Generate `AUTH_SECRET` with `openssl rand -base64 32` and `CRON_SECRET` with
+`openssl rand -hex 32`. Configure SMTP values from your chosen SMTP relay; do
+not expose credentials with a `NEXT_PUBLIC_` prefix. Do not commit
+`.env.local`. The database client validates the PostgreSQL URL and is imported
+only by server-side code.
 
 ## Migrations
 
