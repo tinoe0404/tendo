@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { CompletedTaskList } from "@/components/tasks/completed-task-list";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,7 @@ type CompletedTask = Awaited<
 >[number];
 
 export default async function CompletedPage() {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

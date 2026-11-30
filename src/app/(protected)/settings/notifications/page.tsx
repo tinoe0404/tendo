@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import {
   getNotificationPreferencesForUser,
@@ -7,6 +8,7 @@ import {
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 
 export default async function NotificationSettingsPage() {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

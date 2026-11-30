@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { TaskInboxControls } from "@/components/tasks/task-inbox-controls";
 import { QuickAddTaskDialog } from "@/components/tasks/quick-add-task-dialog";
@@ -27,6 +28,7 @@ export default async function TasksPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

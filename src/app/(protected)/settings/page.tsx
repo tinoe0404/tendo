@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { PasswordChangeForm } from "@/components/auth/password-change-form";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
@@ -12,6 +13,7 @@ import {
 } from "@/db/queries/notifications";
 
 export default async function SettingsPage() {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

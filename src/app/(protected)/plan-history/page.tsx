@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { DailyPlanHistoryView } from "@/components/history/daily-plan-history-view";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export default async function PlanHistoryPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

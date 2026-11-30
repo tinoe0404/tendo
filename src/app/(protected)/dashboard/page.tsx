@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { DashboardWelcome } from "@/components/dashboard/dashboard-welcome";
 import { ActiveTaskPreview } from "@/components/dashboard/active-task-preview";
@@ -17,6 +18,7 @@ type TaskCounts = Awaited<ReturnType<typeof getTaskCountsForUser>>;
 type ActiveTask = Awaited<ReturnType<typeof listActiveTasksForUser>>[number];
 
 export default async function DashboardPage() {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {

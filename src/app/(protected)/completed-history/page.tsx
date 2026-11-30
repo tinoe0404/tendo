@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { getCurrentSession } from "@/auth/session";
 import { CompletedTaskHistory } from "@/components/tasks/completed-task-history";
 import { listCompletedTaskHistoryForUser } from "@/db/queries/tasks";
@@ -16,6 +17,7 @@ export default async function CompletedTaskHistoryPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
+  await connection();
   const session = await getCurrentSession();
 
   if (!session) {
